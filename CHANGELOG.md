@@ -2,6 +2,32 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.5] - 2026-12-24
+
+### Added
+
+- `/deletedata <player>` deletes everything SoulBasics has stored about a player who is offline,
+  after a confirmation (permission `soulbasics.deletedata`).
+
+### Changed
+
+- Frequent payments from other plugins no longer write the player's file each time: at most about
+  once a second for each player. The first payment after a quiet second is written as before.
+  Money stays open until the write that covers it shows in the file.
+- The teleport cooldown starts when a teleport is accepted, not when the player arrives, and is
+  taken back when the teleport fails or is cancelled.
+- `/tpahere` brings the player to where the sender is at the time of the teleport, not to where
+  they asked from. It is cancelled when the sender has left.
+- A kit that is deleted and created again is a new kit: earlier uses do not count for it.
+
+### Fixed
+
+- `/warp` without a name, and its tab completion, listed the warps without
+  `soulbasics.warp.list`.
+- Commands entered quickly one after another got past the teleport cooldown.
+- The README lists all command aliases and says that `/kitreset <name> <player>` needs the player
+  to be online; `NOTICE` names the limit of waiting teleport requests taken from EssentialsX.
+
 ## [0.1.4] - 2026-12-24
 
 ### Fixed

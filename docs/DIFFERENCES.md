@@ -1,6 +1,6 @@
 # Differences from EssentialsX
 
-SoulBasics 0.1.4 rebuilds money, homes, warps, spawn, teleport requests, back and kits. Command
+SoulBasics 0.1.5 rebuilds money, homes, warps, spawn, teleport requests, back and kits. Command
 names, permission suffixes and defaults follow EssentialsX where they fit.
 
 ## Behaves differently
@@ -18,6 +18,8 @@ names, permission suffixes and defaults follow EssentialsX where they fit.
 | `/paytoggle`, `/tptoggle`, `/tpacancel` | Not among the default player permissions | Everyone |
 | `soulbasics.sethome.multiple.<group>` | The config asks for `sethome.multiple` as well | The group permission is enough |
 | Target outside the world border | Moved inside | The teleport is refused |
+| `/tpahere` | To where the sender asked from | To where the sender is when the teleport happens; refused when they have left |
+| Deleting a player's data | `/essentials reset` | `/deletedata`, for players who are offline |
 
 ## Not included in this version
 

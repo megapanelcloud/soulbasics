@@ -11,6 +11,7 @@ use soulshale_plugin::{Ctx, Owner, Player, Result, Uuid, World, scheduler};
 
 use super::{accounts, blocks::Loaded, locations};
 use crate::core::{Core, lock};
+use crate::logic::cooldown::Cooldowns;
 use crate::logic::places::Place;
 use crate::logic::safety::{self, Border, Bounds};
 use crate::logic::timing;
@@ -28,10 +29,39 @@ const NETHER_ROOF: i32 = 128;
 pub struct Teleports {
     /// The warmup that counts for a player; a new teleport replaces it.
     warming: HashMap<u128, u64>,
+    /// The number of the newest accepted teleport.
     next: u64,
-    cooldown: HashMap<u128, Instant>,
+    pub cooldowns: Cooldowns,
     /// Until when a player takes no damage.
     shields: HashMap<u128, Instant>,
+}
+
+/// Where a teleport goes.
+pub enum Target {
+    Place(Place),
+    /// To wherever this player is when the teleport happens.
+    Player(Uuid),
+}
+
+impl From<Place> for Target {
+    fn from(place: Place) -> Self {
+        Target::Place(place)
+    }
+}
+
+/// An accepted teleport. However it ends without arriving, a refusal, an error or a task that
+/// never runs, it is dropped, and that takes its cooldown back.
+struct Trip {
+    core: Arc<Core>,
+    player: Uuid,
+    ticket: u64,
+}
+
+impl Drop for Trip {
+    fn drop(&mut self) {
+        let mut state = lock(&self.core.teleports);
+        state.cooldowns.failed(self.player.to_u128(), self.ticket);
+    }
 }
 
 /// Lets the damage handler return early while nobody is protected.
@@ -40,6 +70,7 @@ static SHIELDS: AtomicUsize = AtomicUsize::new(0);
 pub fn forget(core: &Core, player: Uuid) {
     let mut state = lock(&core.teleports);
     state.warming.remove(&player.to_u128());
+    state.cooldowns.left_server(player.to_u128());
     state.shields.remove(&player.to_u128());
     SHIELDS.store(state.shields.len(), Ordering::Relaxed);
 }
@@ -76,75 +107,78 @@ pub fn remember(core: &Core, player: Uuid, place: &Place) {
     }
 }
 
-/// Seconds a player still has to wait for the next teleport.
-fn cooling(core: &Core, player: Uuid) -> Result<Option<u64>> {
+/// Takes the teleport on and starts the cooldown; the seconds still to wait otherwise.
+fn accept(core: &Arc<Core>, player: Uuid) -> Result<std::result::Result<Trip, u64>> {
     let cooldown = Duration::from_secs(core.settings.cooldown);
-    if cooldown.is_zero()
-        || Player::new(player).has_permission("soulbasics.teleport.cooldown.bypass")?
-    {
-        return Ok(None);
+    let bypass = cooldown.is_zero()
+        || Player::new(player).has_permission("soulbasics.teleport.cooldown.bypass")?;
+    let key = player.to_u128();
+    let now = Instant::now();
+    let mut state = lock(&core.teleports);
+    if !bypass && let Some(left) = state.cooldowns.left(key, cooldown, now) {
+        return Ok(Err(left));
     }
-    let last = lock(&core.teleports)
-        .cooldown
-        .get(&player.to_u128())
-        .copied();
-    Ok(last
-        .and_then(|last| cooldown.checked_sub(last.elapsed()))
-        .map(|left| left.as_secs() + 1))
+    // A warmup still running must not move the player again afterwards.
+    state.warming.remove(&key);
+    state.next += 1;
+    let ticket = state.next;
+    state.cooldowns.accept(key, ticket, now);
+    Ok(Ok(Trip {
+        core: Arc::clone(core),
+        player,
+        ticket,
+    }))
 }
 
 struct Warmup {
-    player: Uuid,
-    ticket: u64,
-    to: Place,
+    trip: Trip,
+    to: Target,
     from: Place,
     health: f64,
 }
 
-/// Teleports a player to a place; called on the player's owner.
-pub fn start(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid, to: Place) -> Result<()> {
-    if let Some(left) = cooling(core, player)? {
-        send(player, "error.cooldown", &[timing::duration(left)]);
-        return Ok(());
-    }
+/// Teleports a player; called on the player's owner.
+pub fn start(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid, to: impl Into<Target>) -> Result<()> {
+    let trip = match accept(core, player)? {
+        Ok(trip) => trip,
+        Err(left) => {
+            send(player, "error.cooldown", &[timing::duration(left)]);
+            return Ok(());
+        }
+    };
+    let to = to.into();
     let warmup = core.settings.warmup;
     if warmup == 0 || Player::new(player).has_permission("soulbasics.teleport.timer.bypass")? {
-        // A warmup still running must not move the player again afterwards.
-        lock(&core.teleports).warming.remove(&player.to_u128());
-        return depart(core, ctx, player, to);
+        return depart(ctx, trip, to);
     }
-    let ticket = {
-        let mut state = lock(&core.teleports);
-        state.next += 1;
-        let ticket = state.next;
-        state.warming.insert(player.to_u128(), ticket);
-        ticket
-    };
     let warming = Warmup {
-        player,
-        ticket,
         to,
         from: locations::here(ctx, player)?,
         health: health(ctx, player)?,
+        trip,
     };
+    lock(&core.teleports)
+        .warming
+        .insert(player.to_u128(), warming.trip.ticket);
     send(player, "teleport.warmup", &[timing::duration(warmup)]);
-    watch(Arc::clone(core), warming, warmup * 20)
+    watch(warming, warmup * 20)
 }
 
 fn health(ctx: &Ctx<'_>, player: Uuid) -> Result<f64> {
     ctx.entity(player).health()
 }
 
-fn watch(core: Arc<Core>, mut warming: Warmup, left: u64) -> Result<()> {
+fn watch(mut warming: Warmup, left: u64) -> Result<()> {
     let step = left.min(WATCH);
-    let owner = Owner::of_entity(warming.player);
-    scheduler::run_on(owner, step, move |ctx| {
-        let key = warming.player.to_u128();
-        if lock(&core.teleports).warming.get(&key) != Some(&warming.ticket) {
+    let player = warming.trip.player;
+    scheduler::run_on(Owner::of_entity(player), step, move |ctx| {
+        let key = player.to_u128();
+        let core = Arc::clone(&warming.trip.core);
+        if lock(&core.teleports).warming.get(&key) != Some(&warming.trip.ticket) {
             return Ok(());
         }
-        let now = locations::here(ctx, warming.player)?;
-        let health = health(ctx, warming.player)?;
+        let now = locations::here(ctx, player)?;
+        let health = health(ctx, player)?;
         let stayed = now.world == warming.from.world
             && !timing::moved(
                 [warming.from.x, warming.from.y, warming.from.z],
@@ -152,16 +186,16 @@ fn watch(core: Arc<Core>, mut warming: Warmup, left: u64) -> Result<()> {
             );
         if !stayed || health < warming.health {
             lock(&core.teleports).warming.remove(&key);
-            send(warming.player, "error.warmup-cancelled", NONE);
+            send(player, "error.warmup-cancelled", NONE);
             return Ok(());
         }
         // Healing and being hurt again counts too.
         warming.health = health;
         if left > step {
-            return watch(core, warming, left - step);
+            return watch(warming, left - step);
         }
         lock(&core.teleports).warming.remove(&key);
-        depart(&core, ctx, warming.player, warming.to)
+        depart(ctx, warming.trip, warming.to)
     })?;
     Ok(())
 }
@@ -193,16 +227,39 @@ fn roof(world: World) -> Result<Option<i32>> {
     Ok(roof)
 }
 
-/// Loads the target and looks for a place there, on its owner.
-fn depart(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid, to: Place) -> Result<()> {
+/// Finds where the target is now, on the player's owner.
+fn depart(ctx: &Ctx<'_>, trip: Trip, to: Target) -> Result<()> {
+    let other = match to {
+        Target::Place(place) => return load(ctx, trip, place),
+        Target::Player(other) => other,
+    };
+    let player = trip.player;
+    let gone = lock(&trip.core.leaving).contains(&other.to_u128());
+    if gone || Player::new(other).name().is_err() {
+        let name = accounts::name(&trip.core, other);
+        send(player, "error.tpa-gone", &[name]);
+        return Ok(());
+    }
+    scheduler::run_on(Owner::of_entity(other), 0, move |ctx| {
+        let place = locations::here(ctx, other)?;
+        scheduler::run_on(Owner::of_entity(player), 0, move |ctx| {
+            load(ctx, trip, place)
+        })?;
+        Ok(())
+    })?;
+    Ok(())
+}
+
+/// Loads the place and looks for a safe spot there, on its owner.
+fn load(ctx: &Ctx<'_>, trip: Trip, to: Place) -> Result<()> {
+    let player = trip.player;
     let Ok(world) = World::find(&to.world) else {
         send(player, "error.no-world", &[to.world.as_str()]);
         return Ok(());
     };
     let mode = u32::try_from(game_mode_of(ctx, player)?).unwrap_or(game_mode::SURVIVAL);
-    let careful =
-        core.settings.safe_teleport && !matches!(mode, game_mode::CREATIVE | game_mode::SPECTATOR);
-    let core = Arc::clone(core);
+    let careful = trip.core.settings.safe_teleport
+        && !matches!(mode, game_mode::CREATIVE | game_mode::SPECTATOR);
     let mut chunks = safety::chunks(to.x, to.z);
     if !careful {
         chunks.drain(..chunks.len().saturating_sub(1));
@@ -238,7 +295,7 @@ fn depart(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid, to: Place) -> Result<()
             return Ok(());
         };
         scheduler::run_on(Owner::of_entity(player), 0, move |ctx| {
-            leave(&core, ctx, player, world, &to, spot)
+            leave(ctx, trip, world, &to, spot)
         })?;
         Ok(())
     })
@@ -250,21 +307,15 @@ fn game_mode_of(ctx: &Ctx<'_>, player: Uuid) -> Result<i64> {
 
 /// A teleport the server was asked for and has not done yet.
 struct Journey {
-    player: Uuid,
+    trip: Trip,
     from: Place,
     world: String,
     spot: [f64; 3],
 }
 
 /// Asks for the teleport, on the player's own owner.
-fn leave(
-    core: &Arc<Core>,
-    ctx: &Ctx<'_>,
-    player: Uuid,
-    world: World,
-    to: &Place,
-    spot: [f64; 3],
-) -> Result<()> {
+fn leave(ctx: &Ctx<'_>, trip: Trip, world: World, to: &Place, spot: [f64; 3]) -> Result<()> {
+    let player = trip.player;
     // Died while the target was loading.
     if health(ctx, player)? <= 0.0 {
         return Ok(());
@@ -276,25 +327,25 @@ fn leave(
     }
     Player::new(player).move_to(&locations::location(world, to, spot))?;
     let journey = Journey {
-        player,
+        trip,
         from,
         world: to.world.clone(),
         spot,
     };
-    confirm(Arc::clone(core), journey, ARRIVAL)
+    confirm(journey, ARRIVAL)
 }
 
 /// Waits until the player stands at the spot; `move_to` only queues the teleport.
-fn confirm(core: Arc<Core>, journey: Journey, left: u64) -> Result<()> {
-    let owner = Owner::of_entity(journey.player);
-    scheduler::run_on(owner, 1, move |ctx| {
-        let there = locations::here(ctx, journey.player).is_ok_and(|now| {
+fn confirm(journey: Journey, left: u64) -> Result<()> {
+    let player = journey.trip.player;
+    scheduler::run_on(Owner::of_entity(player), 1, move |ctx| {
+        let there = locations::here(ctx, player).is_ok_and(|now| {
             now.world == journey.world && timing::arrived(journey.spot, [now.x, now.y, now.z])
         });
         if there {
-            arrived(&core, &journey);
+            arrived(&journey);
         } else if left > 1 {
-            return confirm(core, journey, left - 1);
+            return confirm(journey, left - 1);
         }
         Ok(())
     })?;
@@ -302,18 +353,23 @@ fn confirm(core: Arc<Core>, journey: Journey, left: u64) -> Result<()> {
 }
 
 /// What follows only a teleport that happened.
-fn arrived(core: &Core, journey: &Journey) {
-    let player = journey.player.to_u128();
+fn arrived(journey: &Journey) {
+    let Trip {
+        core,
+        player,
+        ticket,
+    } = &journey.trip;
+    let key = player.to_u128();
     let protection = core.settings.invulnerability;
     {
         let mut state = lock(&core.teleports);
         if protection > 0 {
             let until = Instant::now() + Duration::from_secs(protection);
-            state.shields.insert(player, until);
+            state.shields.insert(key, until);
             SHIELDS.store(state.shields.len(), Ordering::Relaxed);
         }
-        state.cooldown.insert(player, Instant::now());
+        state.cooldowns.arrived(key, *ticket);
     }
-    remember(core, journey.player, &journey.from);
-    send(journey.player, "teleport.done", NONE);
+    remember(core, *player, &journey.from);
+    send(*player, "teleport.done", NONE);
 }

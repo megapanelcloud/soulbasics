@@ -17,7 +17,7 @@ pub fn register(load: &mut Loader) -> Result<()> {
     add(load, &["warp"], |name| {
         command(name, "warp")
             .executes(list)
-            .then(word("name").suggests(suggest).executes(go))
+            .then(word("name").suggests(suggest_listed).executes(go))
     })?;
     add(load, &["warps"], |name| {
         command(name, "warp.list").executes(list)
@@ -71,15 +71,38 @@ fn own(this: &SoulBasics, player: Option<Player>) -> Vec<String> {
     warps
 }
 
-fn suggest(this: &SoulBasics, _: &Ctx<'_>, request: &SuggestRequest<'_>) -> Result<Vec<String>> {
-    let player = match request.sender() {
+/// Whether this player may see which warps there are; the console may.
+fn may_list(player: Option<Player>) -> Result<bool> {
+    player.map_or(Ok(true), |p| p.has_permission("soulbasics.warp.list"))
+}
+
+fn sender(request: &SuggestRequest<'_>) -> Option<Player> {
+    match request.sender() {
         Sender::Player(player) => Some(Player::new(player)),
         _ => None,
-    };
-    Ok(matching(own(this, player), request))
+    }
+}
+
+fn suggest(this: &SoulBasics, _: &Ctx<'_>, request: &SuggestRequest<'_>) -> Result<Vec<String>> {
+    Ok(matching(own(this, sender(request)), request))
+}
+
+/// `/warp <name>` names the warps only to who may list them.
+fn suggest_listed(
+    this: &SoulBasics,
+    ctx: &Ctx<'_>,
+    request: &SuggestRequest<'_>,
+) -> Result<Vec<String>> {
+    if !may_list(sender(request))? {
+        return Ok(Vec::new());
+    }
+    suggest(this, ctx, request)
 }
 
 fn list(this: &SoulBasics, _: &Ctx<'_>, inv: &Invocation<'_>) -> Result<i32> {
+    if !may_list(inv.player().ok())? {
+        return fail(inv, "error.no-permission", &[]);
+    }
     let warps = own(this, inv.player().ok());
     if warps.is_empty() {
         return fail(inv, "error.no-warps", &[]);

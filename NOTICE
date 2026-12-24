@@ -18,7 +18,8 @@ These parts follow the original closely:
 - The kit `tools` in kits.toml: the same items and the same waiting time.
 - Keys and default values of config.toml: the home groups with 3, 5 and 10 homes,
   spawn-if-no-home, per-warp-permission, the highest balance, the 120 seconds a teleport request
-  waits and the 4 seconds of protection after a teleport.
+  waits, the limit of 5 teleport requests waiting for one player and the 4 seconds of protection
+  after a teleport.
 - The rules for home limits (src/logic/places.rs), for movement during a warmup and for the
   protection after a teleport (src/logic/timing.rs) and for safe teleport targets
   (src/logic/safety.rs).

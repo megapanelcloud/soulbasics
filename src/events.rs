@@ -4,7 +4,7 @@ use soulshale_plugin::{Concurrent, Event, Load, Player, Priority, Result, event}
 
 use crate::SoulBasics;
 use crate::core::lock;
-use crate::game::{accounts, credits, locations, teleport};
+use crate::game::{accounts, locations, saves, teleport};
 
 pub fn register(load: &mut Load<SoulBasics, Concurrent>) -> Result<()> {
     // Before other plugins: what they give a joining player is open again.
@@ -13,7 +13,7 @@ pub fn register(load: &mut Load<SoulBasics, Concurrent>) -> Result<()> {
         .handle(|this, _, e| {
             lock(&this.core.leaving).remove(&e.player().to_u128());
             // A save asked for while the player was away never ran.
-            lock(&this.core.saves).remove(&e.player().to_u128());
+            lock(&this.core.pace).forget(e.player().to_u128());
             if let Err(failed) = accounts::open(&this.core, e.player(), Some(e.name())) {
                 soulshale_plugin::error!("no account for {}: {failed:?}", e.name());
             }
@@ -27,12 +27,7 @@ pub fn register(load: &mut Load<SoulBasics, Concurrent>) -> Result<()> {
             lock(&this.core.requests).forget(player.to_u128());
             // Before the mark: what is given from here on counts at once.
             lock(&this.core.leaving).insert(player.to_u128());
-            // A save still waiting for this player will not run. The server saves a leaving
-            // player after this, with the number of the open credits.
-            lock(&this.core.saves).remove(&player.to_u128());
-            if let Err(e) = credits::mark(&this.core, ctx, player) {
-                soulshale_plugin::warn!("the open money of a leaving player is not marked: {e}");
-            }
+            saves::leaving(&this.core, ctx, player);
             teleport::forget(&this.core, player);
             Ok(())
         })?;

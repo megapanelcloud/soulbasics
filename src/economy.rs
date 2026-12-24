@@ -7,7 +7,7 @@ use soulshale_plugin::services::{EconomyProvider, Outcome, Refusal};
 use soulshale_plugin::{Error, ErrorCode, Player, Result, Uuid};
 
 use crate::core::{Core, lock};
-use crate::game::{self, accounts};
+use crate::game::{self, accounts, saves};
 use crate::logic::credits::{self, Presence};
 use crate::logic::ledger::{self, Refused};
 use crate::logic::money::{self, Cents, Round};
@@ -116,7 +116,7 @@ impl EconomyProvider for Economy {
             Ok((changes, ()))
         });
         if done.is_ok() {
-            accounts::save_soon(&self.0, account);
+            saves::soon(&self.0, account, false);
         }
         Ok(self.answer(account, done))
     }
@@ -131,7 +131,7 @@ impl EconomyProvider for Economy {
             Ok((vec![change], ()))
         });
         if done.is_ok() {
-            accounts::save_soon(&self.0, account);
+            saves::soon(&self.0, account, true);
         }
         Ok(self.answer(account, done))
     }
@@ -155,8 +155,9 @@ impl EconomyProvider for Economy {
             Ok((changes, ()))
         });
         if done.is_ok() {
-            accounts::save_soon(&self.0, from);
-            accounts::save_soon(&self.0, to);
+            // Both are covered money from now on, so neither write waits.
+            saves::soon(&self.0, from, true);
+            saves::soon(&self.0, to, true);
         }
         Some(Ok(self.answer(from, done)))
     }

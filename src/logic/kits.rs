@@ -132,6 +132,24 @@ pub fn read_file(text: &str) -> Result<(BTreeMap<String, Kit>, Vec<String>), Str
     Ok((kits, problems))
 }
 
+/// Where a player's data keeps when they took a kit. A kit created again after it was
+/// deleted has a new generation, so what was taken before does not count for it.
+pub fn data_key(name: &str, generation: u64) -> String {
+    match generation {
+        0 => format!("soulbasics:kit_{name}"),
+        // No kit name holds a point.
+        n => format!("soulbasics:kit_{name}.{n}"),
+    }
+}
+
+/// The generation a kit has after it is saved over `stored`; a deleted kit is stored empty.
+pub fn generation_after(stored: Option<&str>, generation: u64) -> u64 {
+    match stored {
+        Some("") => generation.saturating_add(1),
+        _ => generation,
+    }
+}
+
 /// The stacks of `count` items with `max` to a stack.
 pub fn stacks(count: u32, max: u32) -> Vec<u32> {
     let max = max.max(1);
@@ -187,6 +205,17 @@ mod tests {
         assert_eq!(kits.keys().collect::<Vec<_>>(), ["good"]);
         assert_eq!(problems.len(), 2);
         assert!(read_file("kits =").is_err());
+    }
+
+    #[test]
+    fn a_kit_created_again_is_a_new_one() {
+        assert_eq!(data_key("a", 0), "soulbasics:kit_a");
+        assert_eq!(data_key("a", 2), "soulbasics:kit_a.2");
+        // New, or changed while it exists: the same kit.
+        assert_eq!(generation_after(None, 0), 0);
+        assert_eq!(generation_after(Some("delay = 1"), 3), 3);
+        assert_eq!(generation_after(Some(""), 0), 1);
+        assert_eq!(generation_after(Some(""), 3), 4);
     }
 
     #[test]

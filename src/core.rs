@@ -7,10 +7,11 @@ use std::time::Duration;
 
 use crate::game::teleport::Teleports;
 use crate::game::top::Top;
+use crate::logic::credits::Waiting;
 use crate::logic::kits::Kit;
 use crate::logic::money::{self, Cents};
-use crate::logic::places::Place;
 use crate::logic::requests::Requests;
+use crate::logic::saves::Pace;
 use crate::logic::settings::Settings;
 use crate::storage::Store;
 
@@ -19,17 +20,16 @@ pub struct Core {
     pub store: Arc<Store>,
     /// The kits of `kits.toml`.
     pub kits: BTreeMap<String, Kit>,
-    /// Requests; the place is where `/tpahere` was asked from.
-    pub requests: Mutex<Requests<Option<Place>>>,
+    pub requests: Mutex<Requests>,
     pub teleports: Mutex<Teleports>,
-    /// Players whose data file waits to be saved after another plugin moved their money.
-    pub saves: Mutex<HashSet<u128>>,
+    /// When players' data files are written after other plugins moved their money.
+    pub pace: Mutex<Pace>,
     /// Players who left and have not joined again.
     pub leaving: Mutex<HashSet<u128>>,
     /// The folder of the server's player files, found at `enable`.
     pub player_files: OnceLock<PathBuf>,
-    /// Accounts with open credits and for how many rounds they have been.
-    pub waiting: Mutex<BTreeMap<String, u32>>,
+    /// Accounts with open credits and how long they have been waiting.
+    pub waiting: Mutex<BTreeMap<String, Waiting>>,
     pub top: Mutex<Top>,
 }
 
@@ -48,7 +48,7 @@ impl Core {
             kits,
             requests: Mutex::new(requests),
             teleports: Mutex::default(),
-            saves: Mutex::default(),
+            pace: Mutex::default(),
             leaving: Mutex::default(),
             player_files: OnceLock::new(),
             waiting: Mutex::default(),

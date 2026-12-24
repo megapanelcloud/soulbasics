@@ -63,9 +63,16 @@ What another plugin gives an online player, such as a shop paying for sold items
 file (`<world>/players/data/<uuid>.dat`). Once the file holds that number, it also holds the
 inventory without the sold items, and the money is *covered*.
 
+A plugin may pay many times a second, so these saves are paced. The first payment after a quiet
+second is saved on the next tick; further ones are saved together, at most about once a second
+for each player. The number is put on the player on the next tick in any case, so every save of
+the server's own carries it too. Money another plugin takes or moves between accounts is not
+paced: the player's data is saved on the next tick, as the money is already gone.
+
 - Open money shows in `/balance` and `/baltop` at once. It cannot be paid to others or spent
-  until it is covered, usually within a fraction of a second. `/pay` says that the money is still
-  being saved; a shop sees too little money.
+  until it is covered, usually within a fraction of a second, and within about a second or so
+  while payments keep coming. `/pay` says that the money is still being saved; a shop sees too
+  little money.
 - A server killed before that is sorted out at the next start: with the number in the saved data
   the money is paid out, without it the sale is undone, as the items are still in the inventory.
   The log names the player and the sum.
@@ -89,3 +96,23 @@ What this does not cover:
   screen, by a plugin that takes them before it pays.
 - Restoring player files or worlds from a backup without `data.log` of the same moment is not
   covered.
+
+## Deleting a player's data
+
+`/deletedata <player>` says what would go, `/deletedata <player> confirm` does it (permission
+`soulbasics.deletedata`, operators and the console).
+
+- It removes the balance with any open money, the stored name, homes, the `/back` place, the
+  `/tptoggle` and `/paytoggle` switches, and waiting teleport requests and cooldown, and then
+  rewrites `data.log` so that the old lines are gone from it.
+- It is refused while the player is online.
+- Warps, the spawn and kits are server settings and stay, whoever made them.
+- A player who joins again gets a new account with the starting balance.
+
+What SoulBasics cannot remove:
+
+- The server's own player file, `<world>/players/data/<uuid>.dat`, keeps the values SoulBasics
+  put on the player: when they took each kit (`soulbasics:kit_<name>`) and the number of their
+  newest sale (`soulbasics:credit`). Delete that file and its backup, `<uuid>.dat_old`, to remove
+  them along with the inventory.
+- Backups, `data.damaged-<time>.log` copies and server logs may still name the player.

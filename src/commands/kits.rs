@@ -10,6 +10,7 @@ use soulshale_plugin::{
 
 use super::{Loader, add, command, matching, word};
 use crate::SoulBasics;
+use crate::logic::journal::Table;
 use crate::logic::kits::{self, Item, Kit};
 use crate::logic::ledger;
 use crate::logic::places;
@@ -22,8 +23,18 @@ pub const STORED: &str = "kit/";
 /// The slots a kit can fill: hotbar and main inventory.
 pub const SLOTS: u32 = 36;
 
-pub fn data_key(name: &str) -> String {
-    format!("soulbasics:kit_{name}")
+/// How often the kit of this name was deleted and created again.
+pub const GENERATION: &str = "kitgen/";
+
+pub fn generation(table: &Table, name: &str) -> u64 {
+    let stored = table.get(&format!("{GENERATION}{name}"));
+    stored.and_then(|g| g.parse().ok()).unwrap_or(0)
+}
+
+/// The key in a player's data for when they took this kit.
+pub fn data_key(this: &SoulBasics, name: &str) -> String {
+    let generation = this.core.store.read(|t| generation(t, name));
+    kits::data_key(name, generation)
 }
 
 pub fn register(load: &mut Loader) -> Result<()> {
@@ -163,7 +174,8 @@ fn take(this: &SoulBasics, ctx: &Ctx<'_>, inv: &Invocation<'_>) -> Result<i32> {
     let uuid = player.uuid();
     let entity = ctx.entity(uuid);
     let exempt = player.has_permission("soulbasics.kit.exemptdelay")?;
-    let last = entity.get_data::<i64>(&data_key(&name))?;
+    let key = data_key(this, &name);
+    let last = entity.get_data::<i64>(&key)?;
     match timing::kit(kit.delay, last, now()) {
         State::Wait(left) if !exempt => {
             return fail(inv, "error.kit-wait", &[&timing::duration(left)]);
@@ -180,7 +192,7 @@ fn take(this: &SoulBasics, ctx: &Ctx<'_>, inv: &Invocation<'_>) -> Result<i32> {
     }
     // The wait starts first: a kit that cannot be marked as taken is not given.
     if kit.delay != 0 {
-        entity.put_data(&data_key(&name), now())?;
+        entity.put_data(&key, now())?;
     }
     for stack in &stacks {
         ctx.player(uuid).give(stack)?;

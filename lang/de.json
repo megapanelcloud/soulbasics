@@ -72,5 +72,11 @@
   "soulbasics.error.kit-used": "Dieses Kit gibt es nur einmal.",
   "soulbasics.error.kit-empty": "Dein Inventar ist leer.",
   "soulbasics.error.kit-too-big": "Du trägst %s Stapel; ein Kit fasst höchstens %s.",
-  "soulbasics.error.inventory-full": "Dein Inventar ist zu voll: das Kit braucht %s freie Plätze."
+  "soulbasics.error.inventory-full": "Dein Inventar ist zu voll: das Kit braucht %s freie Plätze.",
+  "soulbasics.data.confirm": "Das löscht die gespeicherten Daten von %s endgültig: Kontostand %s (davon %s noch offen), Homes: %s, den Back-Ort und die Schalter. Zum Ausführen: /deletedata %s confirm",
+  "soulbasics.data.deleted": "Die gespeicherten Daten von %s sind gelöscht.",
+  "soulbasics.error.data-online": "%s ist online. Lösche die Daten, während der Spieler weg ist.",
+  "soulbasics.error.data-none": "Über %s ist nichts gespeichert.",
+  "soulbasics.error.data-rewrite": "Die Daten von %s sind gelöscht, aber die Datendatei ließ sich nicht neu schreiben und enthält noch alte Zeilen. Siehe Log.",
+  "soulbasics.error.tpa-gone": "%s ist nicht mehr online. Teleport abgebrochen."
 }

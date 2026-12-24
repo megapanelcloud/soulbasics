@@ -20,7 +20,8 @@ SoulBasics is an independent rebuild. It is not made or endorsed by the Essentia
 
 - **Money** that survives a killed server: payments are written before the player is told about
   them and are never half done. Money from a shop sale can be spent once the player's file on disk
-  shows the sale, so a kill does not leave both the items and the money. A kill within a fraction
+  shows the sale, so a kill does not leave both the items and the money. However often a plugin
+  pays, a player's file is written for it only about once a second. A kill within a fraction
   of a second of a shop deal can still lose it ([details](docs/CONFIGURATION.md#data)). Amounts
   are whole cents.
 - **Economy service**: shops and other plugins use the same accounts through Soulshale's standard
@@ -57,22 +58,24 @@ from a permission plugin.
 | `/balance [player]`, `/bal`, `/money` | Shows a balance | `balance`, `balance.others` | everyone |
 | `/pay <player> <amount>` | Pays another player; `1k`, `2.5m`, `1,000` work, cents follow a point | `pay` | everyone |
 | `/paytoggle` | Stops or allows payments to you | `paytoggle` | everyone |
-| `/baltop [page]`, `/balancetop` | The richest players | `balancetop` | everyone |
+| `/balancetop [page]`, `/baltop` | The richest players | `balancetop` | everyone |
 | `/eco give\|take\|set\|reset <player> [amount]`, `/economy` | Changes a balance; also from the console | `eco` | operators |
 | `/sethome [name]`, `/createhome` | Saves where you stand | `sethome` | everyone |
 | `/home [name]` | Goes home; `player:name` goes to another player's home | `home`, `home.others` | everyone, operators |
 | `/homes` | Lists your homes | `home` | everyone |
-| `/delhome <name>`, `/renamehome <name> <new>` | Removes or renames a home | `delhome`, `renamehome` | everyone |
-| `/warp [name]`, `/warps` | Goes to a warp or lists them | `warp`, `warp.list` | everyone |
-| `/setwarp <name>`, `/delwarp <name>`, `/warpinfo <name>` | Manages warps | `setwarp`, `delwarp`, `warpinfo` | operators |
+| `/delhome <name>`, `/remhome`, `/rmhome`; `/renamehome <name> <new>` | Removes or renames a home | `delhome`, `renamehome` | everyone |
+| `/warp [name]`, `/warps` | Goes to a warp; without a name, and `/warps`, lists them | `warp`, `warp.list` | everyone |
+| `/setwarp <name>`, `/createwarp`; `/delwarp <name>`, `/remwarp`, `/rmwarp`; `/warpinfo <name>` | Manages warps | `setwarp`, `delwarp`, `warpinfo` | operators |
 | `/spawn`, `/setspawn` | Goes to or sets the spawn | `spawn`, `setspawn` | everyone, operators |
 | `/back` | Returns to where you teleported from, or died | `back`, `back.ondeath` | everyone |
-| `/tpa <player>`, `/tpahere <player>` | Asks to go there, or to come here | `tpa`, `tpahere` | everyone |
-| `/tpaccept [player]`, `/tpdeny [player]`, `/tpacancel [player]` | Answers or takes back a request | `tpaccept`, `tpdeny`, `tpacancel` | everyone |
+| `/tpa <player>`, `/call`, `/tpask`; `/tpahere <player>` | Asks to go there, or to come here | `tpa`, `tpahere` | everyone |
+| `/tpaccept [player]`, `/tpyes`; `/tpdeny [player]`, `/tpno`; `/tpacancel [player]` | Answers or takes back a request | `tpaccept`, `tpdeny`, `tpacancel` | everyone |
 | `/tptoggle` | Stops or allows requests to you | `tptoggle` | everyone |
-| `/kit [name]`, `/kits`, `/showkit <name>` | Takes, lists and shows kits | `kit`, `kits.<name>` | everyone; `kits.tools` everyone, other kits operators |
-| `/createkit <name> <seconds>` | Makes a kit of everything you carry, up to 36 stacks; `-1`: once per player | `createkit` | operators |
-| `/delkit <name>`, `/kitreset <name> [player]` | Removes a kit, ends a waiting time | `delkit`, `kitreset` | operators |
+| `/kit [name]`, `/kits`; `/showkit <name>`, `/kitshow`, `/kitpreview`, `/preview` | Takes, lists and shows kits | `kit`, `kits.<name>` | everyone; `kits.tools` everyone, other kits operators |
+| `/createkit <name> <seconds>`, `/kitcreate` | Makes a kit of everything you carry, up to 36 stacks; `-1`: once per player | `createkit` | operators |
+| `/delkit <name>`, `/remkit`, `/rmkit`, `/deletekit` | Removes a kit; one created again under the name counts as a new kit | `delkit` | operators |
+| `/kitreset <name> [player]`, `/resetkit` | Ends your waiting time, or that of a player who is online | `kitreset` | operators |
+| `/deletedata <player> [confirm]` | Deletes everything SoulBasics has stored about a player who is offline; also from the console ([what stays](docs/CONFIGURATION.md#deleting-a-players-data)) | `deletedata` | operators |
 
 Further permissions:
 

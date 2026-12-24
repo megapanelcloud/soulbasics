@@ -2,10 +2,10 @@
 
 use soulshale_plugin::{ArgType, Command, Ctx, Invocation, Owner, Player, Result, Uuid, scheduler};
 
-use super::kits::{self, STORED, data_key};
+use super::kits::{self, GENERATION, STORED, data_key};
 use super::{Loader, add, command, player_name, word};
 use crate::SoulBasics;
-use crate::logic::kits::{Item, Kit};
+use crate::logic::kits::{Item, Kit, generation_after};
 use crate::logic::places;
 use crate::messages::{fail, reply};
 
@@ -21,9 +21,9 @@ pub fn register(load: &mut Loader) -> Result<()> {
         command(name, "kitreset").then(
             word("name")
                 .suggests(kits::suggest)
-                .executes(|_, ctx, inv| {
+                .executes(|this, ctx, inv| {
                     let player = inv.player()?.uuid();
-                    reset(ctx, inv, player)
+                    reset(this, ctx, inv, player)
                 })
                 .then(player_name("player").executes(reset_other)),
         )
@@ -54,8 +54,17 @@ fn carried(ctx: &Ctx<'_>, player: Uuid) -> Result<Vec<Item>> {
 }
 
 fn save(this: &SoulBasics, inv: &Invocation<'_>, name: &str, kit: String) -> bool {
-    let change = (format!("{STORED}{name}"), Some(kit));
-    let saved = this.core.store.update(|_| Ok::<_, ()>((vec![change], ())));
+    let key = format!("{STORED}{name}");
+    let saved = this.core.store.update(|t| {
+        let mut changes = vec![(key.clone(), Some(kit.clone()))];
+        let before = kits::generation(t, name);
+        // Deleting writes an empty kit; only a kit saved over that is a new one.
+        let after = generation_after(t.get(&key).map(String::as_str), before);
+        if !kit.is_empty() && after != before {
+            changes.push((format!("{GENERATION}{name}"), Some(after.to_string())));
+        }
+        Ok::<_, ()>((changes, ()))
+    });
     if let Err(e) = &saved {
         soulshale_plugin::error!("kit {name} could not be written: {e:?}");
         reply(inv, "error.save", &[]);
@@ -105,18 +114,18 @@ fn delete(this: &SoulBasics, _: &Ctx<'_>, inv: &Invocation<'_>) -> Result<i32> {
     Ok(1)
 }
 
-fn reset(ctx: &Ctx<'_>, inv: &Invocation<'_>, player: Uuid) -> Result<i32> {
+fn reset(this: &SoulBasics, ctx: &Ctx<'_>, inv: &Invocation<'_>, player: Uuid) -> Result<i32> {
     let typed = inv.string("name").unwrap_or_default();
     let Some(name) = places::name(typed) else {
         return fail(inv, "error.no-kit", &[typed]);
     };
-    ctx.entity(player).remove_data(&data_key(&name))?;
+    ctx.entity(player).remove_data(&data_key(this, &name))?;
     reply(inv, "kit.reset", &[&name]);
     Ok(1)
 }
 
 /// The other player's data belongs to their own owner.
-fn reset_other(_: &SoulBasics, _: &Ctx<'_>, inv: &Invocation<'_>) -> Result<i32> {
+fn reset_other(this: &SoulBasics, _: &Ctx<'_>, inv: &Invocation<'_>) -> Result<i32> {
     let typed = inv.string("name").unwrap_or_default();
     let target = inv.string("player").unwrap_or_default();
     let Some(name) = places::name(typed) else {
@@ -126,8 +135,9 @@ fn reset_other(_: &SoulBasics, _: &Ctx<'_>, inv: &Invocation<'_>) -> Result<i32>
         return fail(inv, "error.no-player", &[target]);
     };
     let uuid = player.uuid();
+    let key = data_key(this, &name);
     scheduler::run_on(Owner::of_entity(uuid), 0, move |ctx| {
-        ctx.entity(uuid).remove_data(&data_key(&name))
+        ctx.entity(uuid).remove_data(&key)
     })?;
     reply(inv, "kit.reset", &[typed]);
     Ok(1)

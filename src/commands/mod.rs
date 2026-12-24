@@ -1,6 +1,7 @@
 //! The commands, one file per feature, and the permission nodes with their defaults.
 
 mod back;
+mod data;
 mod eco;
 mod homes;
 mod kit_admin;
@@ -62,6 +63,7 @@ const OPERATORS: &[&str] = &[
     "teleport.cooldown.bypass",
     "teleport.timer.bypass",
     "sethome.multiple.unlimited",
+    "deletedata",
 ];
 
 fn permissions(load: &mut Loader, kits: &[String], homes: &[String]) -> Result<()> {
@@ -101,7 +103,8 @@ pub fn register(load: &mut Loader, kits: &[String], homes: &[String]) -> Result<
     back::register(load)?;
     tpa::register(load)?;
     kits::register(load)?;
-    kit_admin::register(load)
+    kit_admin::register(load)?;
+    data::register(load)
 }
 
 /// Registers a command under its name and its aliases.

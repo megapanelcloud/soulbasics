@@ -11,8 +11,8 @@ use soulshale_plugin::{
 use super::{Loader, add, command};
 use crate::SoulBasics;
 use crate::core::lock;
-use crate::game::{accounts, locations, teleport};
-use crate::logic::places::Place;
+use crate::game::teleport::{self, Target};
+use crate::game::{accounts, locations};
 use crate::logic::requests::{Kind, Request};
 use crate::messages::{self, fail, reply, send};
 
@@ -59,7 +59,7 @@ fn button(key: &str, line: String) -> Component {
     messages::component::<&str>(key, &[]).click(ClickEvent::RunCommand(line))
 }
 
-fn ask(this: &SoulBasics, ctx: &Ctx<'_>, inv: &Invocation<'_>, kind: Kind) -> Result<i32> {
+fn ask(this: &SoulBasics, _: &Ctx<'_>, inv: &Invocation<'_>, kind: Kind) -> Result<i32> {
     let from = inv.player()?.uuid();
     let Some(to) = named(inv) else {
         return fail(inv, "error.no-player", &[""]);
@@ -72,11 +72,7 @@ fn ask(this: &SoulBasics, ctx: &Ctx<'_>, inv: &Invocation<'_>, kind: Kind) -> Re
     if this.core.store.read(|t| t.contains_key(&off)) {
         return fail(inv, "error.tpa-off", &[&name]);
     }
-    let here = match kind {
-        Kind::Here => Some(locations::here(ctx, from)?),
-        Kind::ToTarget => None,
-    };
-    lock(&this.core.requests).add(from.to_u128(), to.to_u128(), kind, here, Instant::now());
+    lock(&this.core.requests).add(from.to_u128(), to.to_u128(), kind, Instant::now());
     reply(inv, "tpa.sent", &[&name]);
     let sender = accounts::name(&this.core, from);
     let key = match kind {
@@ -91,7 +87,7 @@ fn ask(this: &SoulBasics, ctx: &Ctx<'_>, inv: &Invocation<'_>, kind: Kind) -> Re
     Ok(1)
 }
 
-fn take(this: &SoulBasics, inv: &Invocation<'_>, to: Uuid) -> Option<Request<Option<Place>>> {
+fn take(this: &SoulBasics, inv: &Invocation<'_>, to: Uuid) -> Option<Request> {
     let from = named(inv).map(Uuid::to_u128);
     lock(&this.core.requests).take(to.to_u128(), from, Instant::now())
 }
@@ -109,10 +105,10 @@ fn accept(this: &SoulBasics, ctx: &Ctx<'_>, inv: &Invocation<'_>) -> Result<i32>
         "tpa.was-accepted",
         &[accounts::name(&this.core, player)],
     );
-    match request.payload {
-        // `/tpahere`: the one who accepts goes.
-        Some(place) => teleport::start(&this.core, ctx, player, place)?,
-        None => {
+    match request.kind {
+        // `/tpahere`: the one who accepts goes, to where the sender is then.
+        Kind::Here => teleport::start(&this.core, ctx, player, Target::Player(other))?,
+        Kind::ToTarget => {
             let place = locations::here(ctx, player)?;
             let core = Arc::clone(&this.core);
             // The one who asked goes, from their own owner.

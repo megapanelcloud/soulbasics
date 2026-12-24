@@ -8,7 +8,7 @@ use soulshale_plugin::nbt::{Compound, Nbt};
 use soulshale_plugin::{Ctx, DataHolder, Error, Owner, Result, Uuid, scheduler};
 
 use crate::core::{Core, lock};
-use crate::game::accounts;
+use crate::game::{accounts, saves};
 use crate::logic::credits;
 use crate::storage::{self, Failed};
 
@@ -69,9 +69,9 @@ fn saved_number(core: &Core, player: Uuid) -> Result<Option<u64>> {
     ))
 }
 
-/// Pays out or drops what the saved data of an account decides. Reads the player's file; the
-/// error says why nothing could be decided.
-fn check(core: &Core, id: &str) -> std::result::Result<(), Undecided> {
+/// Pays out or drops what the saved data of an account decides. Reads the player's file; says
+/// whether anything was decided, or why nothing could be.
+fn check(core: &Core, id: &str) -> std::result::Result<bool, Undecided> {
     let failed = |why: String| Undecided::Failed(why);
     let player =
         accounts::uuid(id).ok_or_else(|| failed("the account has no player id".to_owned()))?;
@@ -80,21 +80,22 @@ fn check(core: &Core, id: &str) -> std::result::Result<(), Undecided> {
         .ok_or(Undecided::NoFile)?;
     let settled = core.store.update(|t| {
         let settled = credits::settle(t, id, saved);
-        Ok::<_, ()>((settled.changes, settled.undone))
+        let decided = !settled.changes.is_empty();
+        Ok::<_, ()>((settled.changes, (decided, settled.undone)))
     });
     match settled {
-        Ok(0) => Ok(()),
-        Ok(undone) => {
+        Ok((decided, 0)) => Ok(decided),
+        Ok((decided, undone)) => {
             soulshale_plugin::info!(
                 "{}: {} given by another plugin was dropped, the saved player data does not \
                  show it",
                 accounts::name(core, player),
                 core.money(undone)
             );
-            Ok(())
+            Ok(decided)
         }
         Err(Failed::Write(e)) => Err(failed(format!("it cannot be written: {e}"))),
-        Err(Failed::Refused(())) => Ok(()),
+        Err(Failed::Refused(())) => Ok(false),
     }
 }
 
@@ -134,34 +135,46 @@ pub fn reconcile(core: &Core) {
 /// One look at the accounts with open credits.
 fn round(core: &Arc<Core>) {
     let open = core.store.read(credits::accounts);
-    let due: Vec<(String, u32)> = {
+    let due: Vec<(String, credits::Due)> = {
         let mut waiting = lock(&core.waiting);
         waiting.retain(|id, _| open.contains(id));
         open.into_iter()
             .map(|id| {
-                let rounds = waiting.entry(id.clone()).or_default();
-                *rounds = rounds.wrapping_add(1);
-                (id, *rounds - 1)
+                let due = waiting.entry(id.clone()).or_default().round();
+                (id, due)
             })
             .collect()
     };
-    for (id, rounds) in due {
-        let (look, save) = credits::due(rounds);
-        if look {
+    for (id, due) in due {
+        if due.look {
             let checked = check(core, &id);
+            if matches!(checked, Ok(true))
+                && let Some(waiting) = lock(&core.waiting).get_mut(&id)
+            {
+                waiting.progressed();
+            }
             // After ten seconds, and then once a minute; a missing file only once.
             let tell = match checked {
-                Err(Undecided::NoFile) => rounds == 100,
-                _ => rounds % 600 == 100,
+                Err(Undecided::NoFile) => due.rounds == 100,
+                _ => due.rounds % 600 == 100,
             };
             if tell && is_open(core, &id) {
                 warn_open(core, &id, checked.err());
             }
         }
         // A save that failed or waited for another world is asked for again.
-        if save && let Some(player) = accounts::uuid(&id) {
-            accounts::save_soon(core, player);
+        if due.save
+            && let Some(player) = accounts::uuid(&id)
+        {
+            saves::soon(core, player, false);
         }
+    }
+}
+
+/// The player's file was just written: look at it soon.
+pub fn written(core: &Core, player: Uuid) {
+    if let Some(waiting) = lock(&core.waiting).get_mut(&accounts::id(player)) {
+        waiting.written();
     }
 }
 

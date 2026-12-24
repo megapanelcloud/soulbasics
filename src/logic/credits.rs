@@ -162,12 +162,47 @@ pub fn settle(table: &Table, id: &str, saved: u64) -> Settled {
     settled
 }
 
-/// When to look at an account that has been open for `rounds` rounds of two ticks, and when
-/// to save its player again: often at first, then every second, and a new save every five.
-pub fn due(rounds: u32) -> (bool, bool) {
-    let look = rounds < 20 || rounds.is_multiple_of(10);
-    let save = rounds > 0 && rounds.is_multiple_of(50);
-    (look, save)
+/// Rounds of two ticks in which an account is looked at every time.
+const QUICK: u32 = 20;
+
+/// An account with open credits that is waiting for its player's file.
+#[derive(Debug, Default)]
+pub struct Waiting {
+    /// Rounds without anything decided, counted on from `QUICK` once something was.
+    rounds: u32,
+    /// Rounds left to look every time, as the file was just written.
+    eager: u32,
+}
+
+/// What a round does with a waiting account.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Due {
+    pub rounds: u32,
+    pub look: bool,
+    pub save: bool,
+}
+
+impl Waiting {
+    /// Often at first and after a write, then every second, and a new save every five.
+    pub fn round(&mut self) -> Due {
+        let rounds = self.rounds;
+        self.rounds = rounds.wrapping_add(1);
+        let look = rounds < QUICK || rounds.is_multiple_of(10) || self.eager > 0;
+        self.eager = self.eager.saturating_sub(1);
+        let save = rounds > 0 && rounds.is_multiple_of(50);
+        Due { rounds, look, save }
+    }
+
+    pub fn written(&mut self) {
+        self.eager = QUICK;
+    }
+
+    /// The file decided something. What stays open waits for a later write, which is no
+    /// reason to look often or to warn.
+    pub fn progressed(&mut self) {
+        self.rounds = QUICK;
+        self.eager = 0;
+    }
 }
 
 #[cfg(test)]
@@ -295,10 +330,30 @@ mod tests {
 
     #[test]
     fn waiting_accounts_are_looked_at_less_often() {
+        let mut waiting = Waiting::default();
+        let rounds: Vec<Due> = (0..=50).map(|_| waiting.round()).collect();
+        let due = |n: usize| (rounds[n].look, rounds[n].save);
         assert_eq!(due(0), (true, false));
         assert_eq!(due(19), (true, false));
         assert_eq!(due(21), (false, false));
         assert_eq!(due(30), (true, false));
         assert_eq!(due(50), (true, true));
+        // A write makes the next rounds look each time again.
+        waiting.written();
+        assert!((0..QUICK).all(|_| waiting.round().look));
+        assert!(!waiting.round().look);
+    }
+
+    #[test]
+    fn an_account_fed_all_the_time_is_not_taken_for_stuck() {
+        let mut waiting = Waiting::default();
+        for _ in 0..1000 {
+            waiting.written();
+            waiting.round();
+            waiting.progressed();
+            for _ in 0..9 {
+                assert!(waiting.round().rounds < 50);
+            }
+        }
     }
 }
