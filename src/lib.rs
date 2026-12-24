@@ -103,10 +103,6 @@ impl ConcurrentPlugin for SoulBasics {
     /// Decides the open credits, and gives players already online after a development reload
     /// their accounts.
     fn enable(&self, _ctx: &Ctx<'_>) -> Result<()> {
-        match game::locations::player_files() {
-            Ok(folder) => drop(self.core.player_files.set(folder)),
-            Err(e) => soulshale_plugin::error!("money from other plugins stays open: {e}"),
-        }
         game::credits::reconcile(&self.core);
         game::credits::watch(&self.core)?;
         for player in Player::online()? {

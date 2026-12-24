@@ -13,8 +13,8 @@ mod warps;
 use std::collections::HashSet;
 
 use soulshale_plugin::{
-    ArgType, Command, Concurrent, Ctx, Invocation, Load, PermissionDefault, Player, Result,
-    SuggestRequest,
+    ArgType, Command, Concurrent, Ctx, Invocation, Load, PermissionDefault, Player, Result, Sender,
+    SuggestRequest, Uuid,
 };
 
 use crate::SoulBasics;
@@ -150,10 +150,18 @@ fn usage(
     }
 }
 
-/// A word argument that suggests the online players.
+/// A word argument that suggests the online players the sender may see.
 fn player_name(name: &str) -> Node {
     word(name).suggests(|_, _, request| {
-        let names = Player::online()?.into_iter().filter_map(|p| p.name().ok());
+        let hidden = match request.sender() {
+            Sender::Player(viewer) => Player::new(viewer).hidden()?,
+            _ => Vec::new(),
+        };
+        let hidden: HashSet<u128> = hidden.into_iter().map(Uuid::to_u128).collect();
+        let names = Player::online()?
+            .into_iter()
+            .filter(|p| !hidden.contains(&p.uuid().to_u128()))
+            .filter_map(|p| p.name().ok());
         Ok(matching(names, request))
     })
 }

@@ -80,9 +80,9 @@ Accounts, homes, warps, spawn, switches and kits of `/createkit` are in
 ### Money from a sale
 
 What another plugin gives an online player, such as a shop paying for sold items, is first
-*open*. SoulBasics puts a number on the player, saves the player's data and reads the player's
-file (`<world>/players/data/<uuid>.dat`). Once the file holds that number, it also holds the
-inventory without the sold items, and the money is *covered*.
+*open*. SoulBasics puts a number on the player, saves the player's data and reads it back through
+Soulshale. Once the saved data holds that number, it also holds the inventory without the sold
+items. The money is *covered* when Soulshale then reports that data as written to disk.
 
 Each payment is saved on the next tick. A jobs plugin may pay many times a second, without end,
 so every player has a stock of 40 such saves, and one comes back each second. Someone paid all
@@ -100,11 +100,12 @@ paced: the player's data is saved on the next tick, as the money is already gone
 - A server killed before that is sorted out at the next start: with the number in the saved data
   the money is paid out, without it the sale is undone, as the items are still in the inventory.
   The log names the player and the sum.
-- A payment that is not saved yet is saved when the player leaves, with auto saving off
-  (`/save-off`) too. Their money stays open only if that write fails; then it waits for the next
-  `/save-all`, their next join or the server stop, and a server killed before that undoes the sale.
-- If a player's file cannot be read, the money stays open and the log says why. A missing file is
-  reported once per start.
+- A payment that is not saved yet is saved when the player leaves, by SoulBasics and by
+  Soulshale, which saves a leaving player with auto saving off (`/save-off`) too. Money stays
+  open only if both writes fail; then it waits for their next join, and a server killed before
+  that undoes the sale.
+- If a player's saved data cannot be read, the money stays open and the log says why. A player
+  without saved data is reported once per start.
 - `/eco set` and `/eco reset` replace open money too; `/eco take` takes covered money first.
 
 What this does not cover:

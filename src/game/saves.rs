@@ -74,7 +74,7 @@ fn write(core: &Core, ctx: &Ctx<'_>, player: Uuid) -> Result<()> {
 }
 
 /// A player leaves: the number goes on them for the save the server makes then. A write still
-/// to come happens now, as with `/save-off` the server writes nothing for them.
+/// to come happens now, so that the money is safe without waiting for that save.
 pub fn leaving(core: &Core, ctx: &Ctx<'_>, player: Uuid) {
     let unwritten = lock(&core.pace).forget(player.to_u128());
     let done = credits::mark(core, ctx, player).and_then(|()| match unwritten {

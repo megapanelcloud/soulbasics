@@ -1,8 +1,7 @@
 //! What every part of the plugin works with.
 
 use std::collections::{BTreeMap, HashSet};
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use crate::game::teleport::Teleports;
@@ -26,8 +25,6 @@ pub struct Core {
     pub pace: Mutex<Pace>,
     /// Players who left and have not joined again.
     pub leaving: Mutex<HashSet<u128>>,
-    /// The folder of the server's player files, found at `enable`.
-    pub player_files: OnceLock<PathBuf>,
     /// Accounts with open credits and how long they have been waiting.
     pub waiting: Mutex<BTreeMap<String, Waiting>>,
     pub top: Mutex<Top>,
@@ -50,7 +47,6 @@ impl Core {
             teleports: Mutex::default(),
             pace: Mutex::default(),
             leaving: Mutex::default(),
-            player_files: OnceLock::new(),
             waiting: Mutex::default(),
             top: Mutex::default(),
         }

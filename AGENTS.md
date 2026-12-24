@@ -9,7 +9,7 @@ with examples.
 ## This plugin
 
 - Kind: native (Rust)
-- Oldest Soulshale release supported: `v0.1.0-beta.37+mc26.4.1` (the SDK is pinned to it in
+- Oldest Soulshale release supported: `v0.1.0-beta.39+mc26.4.1` (the SDK is pinned to it in
   `Cargo.toml`)
 - Build: `cargo build --release`; `scripts/package.sh` writes the `.soul` package
 - Test: `cargo test` for the logic; on a local server with
