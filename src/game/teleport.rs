@@ -108,17 +108,28 @@ pub fn remember(core: &Core, player: Uuid, place: &Place) {
     }
 }
 
-/// Takes the teleport on and starts the cooldown; the seconds still to wait otherwise.
-fn accept(core: &Arc<Core>, player: Uuid) -> Result<std::result::Result<Trip, u64>> {
+/// The seconds this player still has to wait before the next teleport.
+pub fn wait(core: &Core, player: Uuid) -> Result<Option<u64>> {
     let cooldown = Duration::from_secs(core.settings.cooldown);
-    let bypass = cooldown.is_zero()
-        || Player::new(player).has_permission("soulbasics.teleport.cooldown.bypass")?;
+    if cooldown.is_zero()
+        || Player::new(player).has_permission("soulbasics.teleport.cooldown.bypass")?
+    {
+        return Ok(None);
+    }
+    let state = lock(&core.teleports);
+    let key = player.to_u128();
+    Ok(state.cooldowns.left(key, cooldown, Instant::now()))
+}
+
+/// Takes the teleport on and starts the cooldown; the seconds still to wait otherwise. Only
+/// the player's owner does this, so no other teleport of theirs comes in between.
+fn accept(core: &Arc<Core>, player: Uuid) -> Result<std::result::Result<Trip, u64>> {
+    if let Some(left) = wait(core, player)? {
+        return Ok(Err(left));
+    }
     let key = player.to_u128();
     let now = Instant::now();
     let mut state = lock(&core.teleports);
-    if !bypass && let Some(left) = state.cooldowns.left(key, cooldown, now) {
-        return Ok(Err(left));
-    }
     // A warmup still running must not move the player again afterwards.
     state.warming.remove(&key);
     state.next += 1;

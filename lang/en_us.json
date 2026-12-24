@@ -79,6 +79,8 @@
   "soulbasics.error.tpa-self": "You cannot send a request to yourself.",
   "soulbasics.error.tpa-off": "%s does not accept teleport requests.",
   "soulbasics.error.no-request": "There is no open request.",
+  "soulbasics.error.tpa-wait": "Wait %s, then accept again. The request stays open.",
+  "soulbasics.error.tpa-wait-other": "%s has to wait %s before the next teleport. Accept again then.",
   "soulbasics.error.no-kits": "There are no kits for you.",
   "soulbasics.error.no-kit": "There is no kit %s. %s lists yours.",
   "soulbasics.error.kit-wait": "Wait %s before taking this kit again.",

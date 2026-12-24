@@ -1,6 +1,6 @@
 [package]
 name = "soulbasics"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 rust-version = "1.99"
 license = "GPL-3.0-or-later"
@@ -11,8 +11,7 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-flate2 = "1"
-soulshale-plugin = { git = "https://github.com/hthoene/soulshale", tag = "v0.1.0-beta.37+mc26.4.1" }
+soulshale-plugin = { git = "https://github.com/hthoene/soulshale", tag = "v0.1.0-beta.39+mc26.4.1" }
 toml = { version = "1.1", default-features = false, features = ["parse", "display", "serde", "std"] }
 
 [lints.rust]

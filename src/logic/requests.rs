@@ -61,14 +61,23 @@ impl Requests {
         });
     }
 
+    /// The request `to` would answer: of `from`, or the newest. It keeps waiting.
+    pub fn find(&mut self, to: u128, from: Option<u128>, now: Instant) -> Option<Request> {
+        let at = self.position(to, from, now)?;
+        self.open.get(at).cloned()
+    }
+
     /// Takes the request `to` answers: of `from`, or the newest. It can be answered once.
     pub fn take(&mut self, to: u128, from: Option<u128>, now: Instant) -> Option<Request> {
-        self.expire(now);
-        let at = self
-            .open
-            .iter()
-            .rposition(|r| r.to == to && from.is_none_or(|from| r.from == from))?;
+        let at = self.position(to, from, now)?;
         Some(self.open.remove(at))
+    }
+
+    fn position(&mut self, to: u128, from: Option<u128>, now: Instant) -> Option<usize> {
+        self.expire(now);
+        self.open
+            .iter()
+            .rposition(|r| r.to == to && from.is_none_or(|from| r.from == from))
     }
 
     /// Takes back the requests of `from`, to `to` or to everyone; how many there were.
@@ -101,6 +110,8 @@ mod tests {
         let (mut requests, now) = (book(), Instant::now());
         requests.add(1, 9, Kind::ToTarget, now);
         requests.add(2, 9, Kind::Here, now);
+        // Looking at a request leaves it open.
+        assert_eq!(requests.find(9, None, now).unwrap().from, 2);
         assert_eq!(requests.take(9, None, now).unwrap().from, 2);
         assert_eq!(requests.take(9, Some(1), now).unwrap().from, 1);
         assert_eq!(requests.take(9, None, now), None);

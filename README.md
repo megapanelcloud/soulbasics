@@ -5,7 +5,7 @@
 Money, homes, warps, spawn, teleport requests and kits for [Soulshale](https://github.com/hthoene/soulshale):
 a native rebuild of the core of [EssentialsX](https://github.com/EssentialsX/Essentials).
 
-![Soulshale release](https://img.shields.io/badge/Soulshale-0.1.0--beta.37-blue)
+![Soulshale release](https://img.shields.io/badge/Soulshale-0.1.0--beta.39-blue)
 ![Minecraft](https://img.shields.io/badge/Minecraft-26.4.1-green)
 ![License](https://img.shields.io/badge/license-GPL--3.0--or--later-lightgrey)
 
@@ -44,9 +44,9 @@ SoulBasics is an independent rebuild. It is not made or endorsed by the Essentia
 1. Put `soulbasics-<version>.soul` from the releases into the server's `plugins/` folder.
 2. Restart the server. `plugins/soulbasics/` gets `config.toml` and `kits.toml`.
 
-The release package is built for Linux x86_64. It needs Soulshale `v0.1.0-beta.37+mc26.4.1` or
-newer and was tested with `v0.1.0-beta.38+mc26.4.1` and `v0.1.0-beta.39+mc26.4.1`. Do not run it together with another economy
-or home plugin that uses the same commands.
+The release package is built for Linux x86_64. It needs Soulshale `v0.1.0-beta.39+mc26.4.1` or
+newer and was tested with that release. Do not run it together with another economy or home
+plugin that uses the same commands.
 
 ## Commands
 
@@ -90,8 +90,8 @@ Further permissions:
 A kit that was created while the server runs can be taken by operators at once; its permission
 appears in permission plugins after the next restart.
 
-SoulBasics does not ask a vanish plugin who is hidden: the name suggestions of `/balance`, `/pay`,
-`/eco` and `/kitreset` list every online player, and `/tpa` reaches a hidden player too.
+Name suggestions leave out the players hidden from you, for example by a vanish plugin. A hidden
+player's name typed in full still works, `/tpa` included.
 
 ## Configuration
 

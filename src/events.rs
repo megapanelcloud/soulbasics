@@ -14,6 +14,7 @@ pub fn register(load: &mut Load<SoulBasics, Concurrent>) -> Result<()> {
             lock(&this.core.leaving).remove(&e.player().to_u128());
             // A save asked for while the player was away never ran.
             lock(&this.core.pace).forget(e.player().to_u128());
+            lock(&this.core.retries).forget(e.player().to_u128());
             if let Err(failed) = accounts::open(&this.core, e.player(), Some(e.name())) {
                 soulshale_plugin::error!("no account for {}: {failed:?}", e.name());
             }

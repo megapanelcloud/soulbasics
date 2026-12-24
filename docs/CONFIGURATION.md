@@ -80,9 +80,9 @@ Accounts, homes, warps, spawn, switches and kits of `/createkit` are in
 ### Money from a sale
 
 What another plugin gives an online player, such as a shop paying for sold items, is first
-*open*. SoulBasics puts a number on the player, saves the player's data and reads the player's
-file (`<world>/players/data/<uuid>.dat`). Once the file holds that number, it also holds the
-inventory without the sold items, and the money is *covered*.
+*open*. SoulBasics puts a number on the player, saves the player's data and reads it back through
+Soulshale. Once the saved data holds that number, it also holds the inventory without the sold
+items. The money is *covered* when Soulshale then reports that data as written to disk.
 
 Each payment is saved on the next tick. A jobs plugin may pay many times a second, without end,
 so every player has a stock of 40 such saves, and one comes back each second. Someone paid all
@@ -91,7 +91,13 @@ series of sales stays within the stock. The number is put on the player at once 
 that saves of the server's own carry it too. If such a save still takes the sold items along without the number,
 the player's data is saved again as soon as no further money comes for a moment, at most once a
 second. Money another plugin takes or moves between accounts is not
-paced: the player's data is saved on the next tick, as the money is already gone.
+paced: the player's data is saved on the next tick, as the money is already gone. A second later
+SoulBasics asks Soulshale whether that save is on disk, and saves again if it is not.
+
+A save that fails or does not reach the disk is tried again after about a second, then with twice
+the pause each time, up to a minute, and for all players together at most once a second. Purchases
+and sales of those players wait for their next try. The log gets one warning, and one line once
+player data is saved again; the server still logs each failed try itself.
 
 - Open money shows in `/balance` and `/baltop` at once. It cannot be paid to others or spent
   until it is covered, usually within a fraction of a second, and within about a second or so
@@ -100,11 +106,12 @@ paced: the player's data is saved on the next tick, as the money is already gone
 - A server killed before that is sorted out at the next start: with the number in the saved data
   the money is paid out, without it the sale is undone, as the items are still in the inventory.
   The log names the player and the sum.
-- A payment that is not saved yet is saved when the player leaves, with auto saving off
-  (`/save-off`) too. Their money stays open only if that write fails; then it waits for the next
-  `/save-all`, their next join or the server stop, and a server killed before that undoes the sale.
-- If a player's file cannot be read, the money stays open and the log says why. A missing file is
-  reported once per start.
+- A payment that is not saved yet is saved when the player leaves, by SoulBasics and by
+  Soulshale, which saves a leaving player with auto saving off (`/save-off`) too. Money stays
+  open only if both writes fail; then it waits for their next join, and a server killed before
+  that undoes the sale.
+- If a player's saved data cannot be read, the money stays open and the log says why. A player
+  without saved data is reported once per start.
 - `/eco set` and `/eco reset` replace open money too; `/eco take` takes covered money first.
 
 What this does not cover:
@@ -114,6 +121,9 @@ What this does not cover:
 - With sales on every tick, a hard crash can cost the newest sale, even before the stock of saves
   is empty.
 - With an empty stock, a server killed within about a second of payments can undo all of them.
+- While player data cannot be saved, a crash can cost what was bought since. Once the cause is
+  fixed, that is written at the player's next try: up to a minute later, and one player a second
+  when many wait, those with fewer failed tries first.
 - A purchase is written at once, before the bought items are saved. A kill within a fraction of a
   second can lose its price.
 - Money given to a player who is offline is written at once. So is money another plugin gives

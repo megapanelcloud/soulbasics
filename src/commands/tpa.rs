@@ -111,9 +111,43 @@ fn take(this: &SoulBasics, inv: &Invocation<'_>, to: Uuid) -> Option<Request> {
     lock(&this.core.requests).take(to.to_u128(), from, Instant::now())
 }
 
+/// The request this player would accept, if the one who would move may teleport now.
+/// Otherwise they are told, and the request keeps waiting.
+fn ready(this: &SoulBasics, inv: &Invocation<'_>, player: Uuid) -> Result<Option<Request>> {
+    let from = named(inv).map(Uuid::to_u128);
+    let found = lock(&this.core.requests).find(player.to_u128(), from, Instant::now());
+    let Some(request) = found else {
+        reply(inv, "error.no-request", &[]);
+        return Ok(None);
+    };
+    let other = Uuid::from_u128(request.from);
+    let mover = match request.kind {
+        Kind::Here => player,
+        Kind::ToTarget => other,
+    };
+    let Some(left) = teleport::wait(&this.core, mover)? else {
+        return Ok(Some(request));
+    };
+    let left = timing::duration(left);
+    match request.kind {
+        Kind::Here => reply(inv, "error.tpa-wait", &[&left]),
+        Kind::ToTarget => {
+            let name = accounts::name(&this.core, other);
+            reply(inv, "error.tpa-wait-other", &[&name, &left]);
+        }
+    }
+    Ok(None)
+}
+
 fn accept(this: &SoulBasics, ctx: &Ctx<'_>, inv: &Invocation<'_>) -> Result<i32> {
     let player = inv.player()?.uuid();
-    let Some(request) = take(this, inv, player) else {
+    let Some(waiting) = ready(this, inv, player)? else {
+        return Ok(0);
+    };
+    // The one looked at, even if another came in meanwhile.
+    let taken =
+        lock(&this.core.requests).take(player.to_u128(), Some(waiting.from), Instant::now());
+    let Some(request) = taken else {
         return fail(inv, "error.no-request", &[]);
     };
     let other = Uuid::from_u128(request.from);

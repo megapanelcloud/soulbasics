@@ -10,6 +10,7 @@ pub mod money;
 pub mod places;
 pub mod purge;
 pub mod requests;
+pub mod retries;
 pub mod safety;
 pub mod saves;
 pub mod settings;
