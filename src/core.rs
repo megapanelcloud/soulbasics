@@ -1,7 +1,8 @@
 //! What every part of the plugin works with.
 
 use std::collections::{BTreeMap, HashSet};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use crate::game::teleport::Teleports;
@@ -23,6 +24,10 @@ pub struct Core {
     pub teleports: Mutex<Teleports>,
     /// Players whose data file waits to be saved after another plugin moved their money.
     pub saves: Mutex<HashSet<u128>>,
+    /// Players who left and have not joined again.
+    pub leaving: Mutex<HashSet<u128>>,
+    /// The folder of the server's player files, found at `enable`.
+    pub player_files: OnceLock<PathBuf>,
     /// Accounts with open credits and for how many rounds they have been.
     pub waiting: Mutex<BTreeMap<String, u32>>,
     pub top: Mutex<Top>,
@@ -44,6 +49,8 @@ impl Core {
             requests: Mutex::new(requests),
             teleports: Mutex::default(),
             saves: Mutex::default(),
+            leaving: Mutex::default(),
+            player_files: OnceLock::new(),
             waiting: Mutex::default(),
             top: Mutex::default(),
         }

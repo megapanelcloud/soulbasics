@@ -1,26 +1,59 @@
 //! Between the server's locations and stored places.
 
-use soulshale_plugin::{Ctx, Error, Location, Result, Uuid, Vec3, World};
+use std::path::{Path, PathBuf};
+
+use soulshale_plugin::{Ctx, Error, Location, Result, Uuid, Vec3, World, data_dir};
 
 use crate::logic::places::Place;
 
-/// A world's dimension key, by which it is found again after a restart.
+/// A world's dimension key and the folder of its chunks, relative to the server folder.
 #[expect(
     unsafe_code,
-    reason = "the SDK hands the key out as a borrowed ABI string"
+    reason = "the SDK hands these out as borrowed ABI strings"
 )]
-fn world_name(world: World) -> Result<String> {
-    let mut name = String::new();
+fn world_texts(world: World) -> Result<(String, String)> {
+    let mut texts = (String::new(), String::new());
     world.info(|info| {
         // SAFETY: the record's strings are valid while the host calls this closure, and the
-        // text is copied before it returns.
-        let key = unsafe { info.dimension.to_str() };
-        key.unwrap_or_default().clone_into(&mut name);
+        // texts are copied before it returns.
+        let (key, folder) = unsafe { (info.dimension.to_str(), info.dimension_dir.to_str()) };
+        texts = (
+            key.unwrap_or_default().to_owned(),
+            folder.unwrap_or_default().to_owned(),
+        );
     })?;
+    Ok(texts)
+}
+
+/// A world's dimension key, by which it is found again after a restart.
+fn world_name(world: World) -> Result<String> {
+    let (name, _) = world_texts(world)?;
     if name.is_empty() {
         return Err(Error::msg("a world without a dimension key"));
     }
     Ok(name)
+}
+
+/// The folder of the player files: `players/data` in the default world's folder, which holds
+/// the overworld's.
+pub fn player_files() -> Result<PathBuf> {
+    // The plugin's folder is `<server>/plugins/<name>`.
+    let data = data_dir()?;
+    let server = data.parent().and_then(Path::parent).unwrap_or(&data);
+    for world in World::all()? {
+        let (name, folder) = world_texts(world)?;
+        if name != "minecraft:overworld" || folder.is_empty() {
+            continue;
+        }
+        let found = Path::new(&folder)
+            .ancestors()
+            .map(|dir| server.join(dir).join("players").join("data"))
+            .find(|dir| dir.is_dir());
+        if let Some(found) = found {
+            return Ok(found);
+        }
+    }
+    Err(Error::msg("the folder of the player files was not found"))
 }
 
 pub fn place(location: &Location) -> Result<Place> {

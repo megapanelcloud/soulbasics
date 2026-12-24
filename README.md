@@ -19,7 +19,7 @@ SoulBasics is an independent rebuild. It is not made or endorsed by the Essentia
 ## Features
 
 - **Money** that survives a killed server: payments are written before the player is told about
-  them and are never half done. Money from a shop sale can be spent once the player's saved data
+  them and are never half done. Money from a shop sale can be spent once the player's file on disk
   shows the sale, so a kill does not leave both the items and the money. A kill within a fraction
   of a second of a shop deal can still lose it ([details](docs/CONFIGURATION.md#data)). Amounts
   are whole cents.

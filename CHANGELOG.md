@@ -2,6 +2,24 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.4] - 2026-12-24
+
+### Fixed
+
+- Money another plugin gave a player while they left could stay open and be dropped at the next
+  restart, although the plugin had been told that the payment succeeded.
+- With auto saving off (`/save-off`), a player who sold items and quit could keep both the items
+  and the money when the server was killed.
+- After a restart of the whole machine the new server process could be taken for the old one.
+- A missing player file was warned about every minute.
+- The log line for dropped money said that the items are back, which it did not know.
+
+### Changed
+
+- With auto saving off, money from a sale of a player who quit can be spent only after the next
+  `/save-all`, their next join or the server stop.
+- SoulBasics reads the player files itself and uses the `flate2` crate to unpack them.
+
 ## [0.1.3] - 2026-12-24
 
 ### Fixed

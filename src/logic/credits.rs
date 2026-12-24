@@ -81,6 +81,31 @@ pub fn give(
     ])
 }
 
+/// Where a player is when another plugin gives them money.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Presence {
+    Playing,
+    /// Between leaving and the next join.
+    Leaving,
+    Away,
+}
+
+/// Money from another plugin. A playing player's is open. A leaving or absent player's counts
+/// at once: no later save would carry its number, and the next restart would drop it.
+pub fn receive(
+    table: &Table,
+    id: &str,
+    amount: Cents,
+    max: Cents,
+    now: u64,
+    presence: Presence,
+) -> Result<Vec<Change>, Refused> {
+    match presence {
+        Presence::Playing => give(table, id, amount, max, now),
+        Presence::Leaving | Presence::Away => Ok(vec![ledger::deposit(table, id, amount, max)?]),
+    }
+}
+
 /// Remembers which server process runs. In a new one, the credits open now are from before
 /// the restart; a reload of the plugin changes nothing.
 pub fn started(table: &Table, process: &str) -> Vec<Change> {
@@ -110,7 +135,7 @@ pub fn markable(table: &Table, id: &str) -> Option<u64> {
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Settled {
     pub changes: Vec<Change>,
-    /// Money of sales the saved data does not know: the player has the items again.
+    /// Money the saved data does not know; a sale behind it did not happen for the player.
     pub undone: Cents,
 }
 
@@ -168,6 +193,19 @@ mod tests {
     fn sell(table: &mut Table, id: &str, amount: Cents, now: u64) {
         let changes = give(table, id, amount, MAX, now).unwrap();
         run(table, changes);
+    }
+
+    #[test]
+    fn money_for_a_leaving_player_counts_at_once() {
+        // No save after the leave step carries a new number, so an open credit would be
+        // dropped at the next restart.
+        for presence in [Presence::Leaving, Presence::Away] {
+            let mut table = accounts_with(0);
+            let changes = receive(&table, "a", 100, MAX, 1, presence).unwrap();
+            run(&mut table, changes);
+            assert!(of(&table, "a").is_empty());
+            assert_eq!(ledger::covered(&table, "a"), Some(100));
+        }
     }
 
     #[test]

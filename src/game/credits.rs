@@ -5,12 +5,12 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use soulshale_plugin::nbt::{Compound, Nbt};
-use soulshale_plugin::{Ctx, DataHolder, OfflinePlayer, Owner, Result, Uuid, scheduler};
+use soulshale_plugin::{Ctx, DataHolder, Error, Owner, Result, Uuid, scheduler};
 
 use crate::core::{Core, lock};
 use crate::game::accounts;
 use crate::logic::credits;
-use crate::storage::Failed;
+use crate::storage::{self, Failed};
 
 /// The number in the player's persistent data.
 const MARK: &str = "soulbasics:credit";
@@ -32,9 +32,31 @@ pub fn mark(core: &Core, ctx: &Ctx<'_>, player: Uuid) -> Result<()> {
     Ok(())
 }
 
-/// The number the player's saved data holds, 0 for none; `None` without saved data.
-fn saved_number(player: Uuid) -> Result<Option<u64>> {
-    let Some(data) = OfflinePlayer::of(player).saved_data()? else {
+/// Why the open credits of an account stay as they are.
+enum Undecided {
+    NoFile,
+    Failed(String),
+}
+
+/// The number the player's file holds, 0 for none; `None` without a file. The file itself,
+/// not the SDK's saved data: that also answers with saves not written yet (`/save-off`).
+fn saved_number(core: &Core, player: Uuid) -> Result<Option<u64>> {
+    let folder = core
+        .player_files
+        .get()
+        .ok_or_else(|| Error::msg("the folder of the player files was not found"))?;
+    let hex = accounts::id(player);
+    let file = format!(
+        "{}-{}-{}-{}-{}.dat",
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..]
+    );
+    let data =
+        storage::read_player_file(&folder.join(file)).map_err(|e| Error::msg(e.to_string()))?;
+    let Some(data) = data else {
         return Ok(None);
     };
     let root = Compound::from_bytes(&data)?;
@@ -49,11 +71,13 @@ fn saved_number(player: Uuid) -> Result<Option<u64>> {
 
 /// Pays out or drops what the saved data of an account decides. Reads the player's file; the
 /// error says why nothing could be decided.
-fn check(core: &Core, id: &str) -> std::result::Result<(), String> {
-    let player = accounts::uuid(id).ok_or("the account has no player id")?;
-    let saved = saved_number(player)
-        .map_err(|e| format!("the player's data cannot be read: {e}"))?
-        .ok_or("the player has no saved data")?;
+fn check(core: &Core, id: &str) -> std::result::Result<(), Undecided> {
+    let failed = |why: String| Undecided::Failed(why);
+    let player =
+        accounts::uuid(id).ok_or_else(|| failed("the account has no player id".to_owned()))?;
+    let saved = saved_number(core, player)
+        .map_err(|e| failed(format!("the player's data cannot be read: {e}")))?
+        .ok_or(Undecided::NoFile)?;
     let settled = core.store.update(|t| {
         let settled = credits::settle(t, id, saved);
         Ok::<_, ()>((settled.changes, settled.undone))
@@ -62,13 +86,14 @@ fn check(core: &Core, id: &str) -> std::result::Result<(), String> {
         Ok(0) => Ok(()),
         Ok(undone) => {
             soulshale_plugin::info!(
-                "{}: a sale of {} was undone by the restart, the items are back",
+                "{}: {} given by another plugin was dropped, the saved player data does not \
+                 show it",
                 accounts::name(core, player),
                 core.money(undone)
             );
             Ok(())
         }
-        Err(Failed::Write(e)) => Err(format!("it cannot be written: {e}")),
+        Err(Failed::Write(e)) => Err(failed(format!("it cannot be written: {e}"))),
         Err(Failed::Refused(())) => Ok(()),
     }
 }
@@ -77,10 +102,16 @@ fn is_open(core: &Core, id: &str) -> bool {
     core.store.read(|t| !credits::of(t, id).is_empty())
 }
 
-fn warn_open(core: &Core, id: &str, why: Option<String>) {
+fn warn_open(core: &Core, id: &str, why: Option<Undecided>) {
     let name = accounts::uuid(id).map_or_else(|| id.to_owned(), |p| accounts::name(core, p));
     let open = core.store.read(|t| credits::total(t, id));
-    let why = why.unwrap_or_else(|| "the player's data does not show the sale yet".to_owned());
+    let why = match why {
+        Some(Undecided::Failed(why)) => why,
+        Some(Undecided::NoFile) => "the player has no data file".to_owned(),
+        None => "the player's file does not show the sale yet (with /save-off it does after \
+                 /save-all)"
+            .to_owned(),
+    };
     soulshale_plugin::warn!(
         "{name}: {} of the balance cannot be spent yet, {why}",
         core.money(open)
@@ -90,8 +121,9 @@ fn warn_open(core: &Core, id: &str, why: Option<String>) {
 /// At `enable`: the server has finished its recovery, so the player files say what happened.
 pub fn reconcile(core: &Core) {
     for id in core.store.read(credits::accounts) {
-        // Still open after a reload is normal: the save is on its way.
-        if let Err(why) = check(core, &id)
+        // Still open after a reload is normal: the save is on its way. A missing file is
+        // told once, by the rounds.
+        if let Err(why @ Undecided::Failed(_)) = check(core, &id)
             && is_open(core, &id)
         {
             warn_open(core, &id, Some(why));
@@ -117,8 +149,12 @@ fn round(core: &Arc<Core>) {
         let (look, save) = credits::due(rounds);
         if look {
             let checked = check(core, &id);
-            // After ten seconds, and then once a minute.
-            if rounds % 600 == 100 && is_open(core, &id) {
+            // After ten seconds, and then once a minute; a missing file only once.
+            let tell = match checked {
+                Err(Undecided::NoFile) => rounds == 100,
+                _ => rounds % 600 == 100,
+            };
+            if tell && is_open(core, &id) {
                 warn_open(core, &id, checked.err());
             }
         }

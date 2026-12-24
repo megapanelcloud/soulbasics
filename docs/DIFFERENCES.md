@@ -1,6 +1,6 @@
 # Differences from EssentialsX
 
-SoulBasics 0.1.3 rebuilds money, homes, warps, spawn, teleport requests, back and kits. Command
+SoulBasics 0.1.4 rebuilds money, homes, warps, spawn, teleport requests, back and kits. Command
 names, permission suffixes and defaults follow EssentialsX where they fit.
 
 ## Behaves differently

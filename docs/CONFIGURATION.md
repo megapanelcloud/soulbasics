@@ -59,9 +59,9 @@ Accounts, homes, warps, spawn, switches and kits of `/createkit` are in
 ### Money from a sale
 
 What another plugin gives an online player, such as a shop paying for sold items, is first
-*open*. SoulBasics puts a number on the player, saves the player's data and reads it back. Once
-the saved data holds that number, it also holds the inventory without the sold items, and the
-money is *covered*.
+*open*. SoulBasics puts a number on the player, saves the player's data and reads the player's
+file (`<world>/players/data/<uuid>.dat`). Once the file holds that number, it also holds the
+inventory without the sold items, and the money is *covered*.
 
 - Open money shows in `/balance` and `/baltop` at once. It cannot be paid to others or spent
   until it is covered, usually within a fraction of a second. `/pay` says that the money is still
@@ -69,7 +69,11 @@ money is *covered*.
 - A server killed before that is sorted out at the next start: with the number in the saved data
   the money is paid out, without it the sale is undone, as the items are still in the inventory.
   The log names the player and the sum.
-- If a player's data cannot be read, the money stays open and the log says why.
+- With auto saving off (`/save-off`), the server does not write the file of a player who quit.
+  Their money from a sale stays open until the next `/save-all`, their next join or the server
+  stop. A server killed before that undoes the sale.
+- If a player's file cannot be read, the money stays open and the log says why. A missing file is
+  reported once per start.
 - `/eco set` and `/eco reset` replace open money too; `/eco take` takes covered money first.
 
 What this does not cover:
@@ -78,7 +82,9 @@ What this does not cover:
   server is then killed, the saved inventory is without the items and without the number.
 - A purchase is written at once, before the bought items are saved. A kill within a fraction of a
   second can lose its price.
-- Money given to a player who is offline is written at once.
+- Money given to a player who is offline is written at once. So is money another plugin gives
+  very late while a player leaves, after SoulBasics has handled the leave; a plugin that takes
+  items at that moment is not protected.
 - The protection is about items taken from the seller's own inventory, or from a shop's sell
   screen, by a plugin that takes them before it pays.
 - Restoring player files or worlds from a backup without `data.log` of the same moment is not

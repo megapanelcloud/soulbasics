@@ -6,11 +6,12 @@
 //! the background.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use flate2::read::GzDecoder;
 use soulshale_plugin::scheduler;
 
 use crate::logic::journal::{self, Change, Table};
@@ -95,14 +96,39 @@ pub fn read_text(path: &Path) -> io::Result<String> {
     fs::read_to_string(path)
 }
 
-/// Tells this server process from an earlier one: its id and, on Linux, when it started.
+/// Tells this server process from an earlier one: its id and, on Linux, when it started and
+/// after which boot of the machine, as ids and start times repeat after a reboot.
 pub fn process() -> String {
-    let stat = fs::read_to_string("/proc/self/stat").unwrap_or_default();
+    let read = |path| fs::read_to_string(path).unwrap_or_default();
+    let stat = read("/proc/self/stat");
     // The 22nd field; the 2nd is a name in brackets that may hold spaces.
     let started = stat
         .rsplit_once(')')
         .and_then(|(_, rest)| rest.split_whitespace().nth(19));
-    format!("{}/{}", std::process::id(), started.unwrap_or_default())
+    let boot = read("/proc/sys/kernel/random/boot_id");
+    format!(
+        "{}/{}/{}",
+        std::process::id(),
+        started.unwrap_or_default(),
+        boot.trim()
+    )
+}
+
+/// The largest player file that is read.
+const PLAYER_FILE: u64 = 64 << 20;
+
+/// The uncompressed data of one of the server's player files; `None` without the file.
+pub fn read_player_file(path: &Path) -> io::Result<Option<Vec<u8>>> {
+    let file = match File::open(path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    let mut data = Vec::new();
+    GzDecoder::new(file)
+        .take(PLAYER_FILE)
+        .read_to_end(&mut data)?;
+    Ok(Some(data))
 }
 
 /// Writes `content` unless the file exists.
