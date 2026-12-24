@@ -90,9 +90,13 @@ fn check_later(core: &Arc<Core>, player: Uuid) -> Result<()> {
     let shared = Arc::clone(core);
     scheduler::run_on(Owner::of_entity(player), CHECK, move |_| {
         let key = player.to_u128();
-        let found = lock(&shared.pace).checked(key, on_disk(player), Instant::now());
+        let there = on_disk(player);
+        let found = lock(&shared.pace).checked(key, there, Instant::now());
         match found {
-            Found::OnDisk => tell_over(lock(&shared.retries).saved()),
+            Found::OnDisk => {
+                let over = lock(&shared.retries).saved();
+                tell_over(over);
+            }
             Found::TooEarly => return check_later(&shared, player),
             Found::Missing => lock(&shared.retries).missing(key, Instant::now()),
         }

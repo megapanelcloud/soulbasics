@@ -115,7 +115,8 @@ impl Retries {
         }
     }
 
-    /// The player whose turn it is, and whether to warn.
+    /// The player whose turn it is, and whether to warn. Those with fewer failed tries come
+    /// first, so that one player who keeps failing does not hold up the others.
     pub fn turn(&mut self, now: Instant) -> Option<(u128, bool)> {
         if self.tried.is_some_and(|at| now < at + GAP) {
             return None;
@@ -124,7 +125,7 @@ impl Retries {
             .held
             .iter_mut()
             .filter(|(_, held)| held.due <= now)
-            .min_by_key(|(player, held)| (held.due, **player))?;
+            .min_by_key(|(player, held)| (held.wait, held.due, **player))?;
         // One retry alone may only mean a slow disk, a second one is trouble.
         let lasting = held.wait > FIRST;
         held.due = now + held.wait;
@@ -199,6 +200,25 @@ mod tests {
         let first: Vec<u128> = tries.iter().take(50).map(|&(_, player)| player).collect();
         assert_eq!(first, (0..50).collect::<Vec<_>>());
         assert_eq!(more, 0);
+    }
+
+    #[test]
+    fn a_player_who_keeps_failing_waits_behind_the_others() {
+        let (mut retries, now) = (Retries::default(), Instant::now());
+        retries.refused(0, now);
+        assert_eq!(retries.turn(now + FIRST), Some((0, false)));
+        for player in 1..4 {
+            retries.refused(player, now + FIRST);
+        }
+        // Each success makes everyone due at once, player 0 included.
+        for (second, expected) in (2..).zip([1, 2, 3, 0]) {
+            let at = now + FIRST * second;
+            assert_eq!(retries.turn(at).map(|(player, _)| player), Some(expected));
+            if expected != 0 {
+                retries.taken(expected);
+                retries.seen(expected, true, at);
+            }
+        }
     }
 
     #[test]

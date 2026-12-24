@@ -123,7 +123,7 @@ What this does not cover:
 - With an empty stock, a server killed within about a second of payments can undo all of them.
 - While player data cannot be saved, a crash can cost what was bought since. Once the cause is
   fixed, that is written at the player's next try: up to a minute later, and one player a second
-  when many wait.
+  when many wait, those with fewer failed tries first.
 - A purchase is written at once, before the bought items are saved. A kill within a fraction of a
   second can lose its price.
 - Money given to a player who is offline is written at once. So is money another plugin gives
