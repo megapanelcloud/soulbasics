@@ -10,6 +10,7 @@ use crate::logic::credits::Waiting;
 use crate::logic::kits::Kit;
 use crate::logic::money::{self, Cents};
 use crate::logic::requests::Requests;
+use crate::logic::retries::Retries;
 use crate::logic::saves::Pace;
 use crate::logic::settings::Settings;
 use crate::storage::Store;
@@ -23,6 +24,8 @@ pub struct Core {
     pub teleports: Mutex<Teleports>,
     /// When players' data files are written after other plugins moved their money.
     pub pace: Mutex<Pace>,
+    /// Players whose data did not get to the disk.
+    pub retries: Mutex<Retries>,
     /// Players who left and have not joined again.
     pub leaving: Mutex<HashSet<u128>>,
     /// Accounts with open credits and how long they have been waiting.
@@ -46,6 +49,7 @@ impl Core {
             requests: Mutex::new(requests),
             teleports: Mutex::default(),
             pace: Mutex::default(),
+            retries: Mutex::default(),
             leaving: Mutex::default(),
             waiting: Mutex::default(),
             top: Mutex::default(),

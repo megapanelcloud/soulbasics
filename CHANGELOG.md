@@ -20,7 +20,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - A save after money was taken, as by a purchase, that fails or does not reach the disk is made
   again after a second. Before, a crash in the following seconds could cost the buyer both the
-  price and the goods.
+  price and the goods. While the cause lasts, the tries come less and less often, up to a minute
+  apart and at most one a second for all players, so that the server stays fast. After the cause
+  is fixed it can therefore take up to a minute, or longer with many players, until everything is
+  saved.
+- While player data cannot be saved, SoulBasics warns once, instead of logging every try, and
+  says when it works again.
 - `/tpaccept` during the teleport cooldown no longer uses up the request.
 - A player who joins while `/deletedata` runs gets an account.
 - `/deletedata` no longer says the data could not be saved when it was deleted and only the

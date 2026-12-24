@@ -105,6 +105,7 @@ impl ConcurrentPlugin for SoulBasics {
     fn enable(&self, _ctx: &Ctx<'_>) -> Result<()> {
         game::credits::reconcile(&self.core);
         game::credits::watch(&self.core)?;
+        game::saves::watch(&self.core)?;
         for player in Player::online()? {
             let name = player.name()?;
             if let Err(e) = game::accounts::open(&self.core, player.uuid(), Some(&name)) {

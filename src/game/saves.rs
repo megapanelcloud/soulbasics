@@ -4,14 +4,16 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use soulshale_plugin::{Ctx, OfflinePlayer, Owner, Player, Result, Uuid, raw, scheduler};
+use soulshale_plugin::{Ctx, Error, OfflinePlayer, Owner, Player, Result, Uuid, raw, scheduler};
 
 use crate::core::{Core, lock};
 use crate::game::credits;
-use crate::logic::saves::Step;
+use crate::logic::saves::{Found, Step};
 
 /// How long after a write for money already taken its file is looked for, in ticks.
 const CHECK: u64 = 20;
+/// How often the players left to the retries are seen to, in ticks.
+const ROUND: u64 = 2;
 
 /// Another plugin moved this player's money, most likely for items. The number goes on the
 /// player at once, so that whatever is saved from then on carries it with the inventory. The
@@ -57,12 +59,15 @@ fn mark_now(core: &Arc<Core>, player: Uuid) {
 fn run(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid, step: Step) -> Result<()> {
     let marked = credits::mark(core, ctx, player);
     match step {
-        Step::Save => {
-            let written = marked.and_then(|()| write(core, ctx, player));
-            if written.is_err() {
-                lock(&core.pace).failed(player.to_u128());
-            }
-            return written.and(check_later(core, player));
+        // After a failure the retries write for this player, at their own pace.
+        Step::Save if !lock(&core.retries).holds(player.to_u128()) => {
+            return match marked.and_then(|()| write(core, ctx, player)) {
+                Ok(()) => check_later(core, player),
+                Err(e) => {
+                    refused(core, player, &e);
+                    Ok(())
+                }
+            };
         }
         Step::Wait(ticks) => {
             let shared = Arc::clone(core);
@@ -71,22 +76,89 @@ fn run(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid, step: Step) -> Result<()> 
                 run(&shared, ctx, player, step)
             })?;
         }
-        Step::Nothing => {}
+        Step::Save | Step::Nothing => {}
     }
     marked
 }
 
-/// Money already taken is protected by nothing but the write. The server may accept one and
-/// fail to finish it, so the data is looked for on disk and written again until it is there.
+/// Money already taken is protected by nothing but the write. `save_live` may only hand the
+/// data to the next joint world save, so its `Ok` does not mean that it is on disk yet.
 fn check_later(core: &Arc<Core>, player: Uuid) -> Result<()> {
     if !lock(&core.pace).wants_check(player.to_u128()) {
         return Ok(());
     }
     let shared = Arc::clone(core);
-    scheduler::run_on(Owner::of_entity(player), CHECK, move |ctx| {
-        let on_disk = OfflinePlayer::of(player).data_on_disk().unwrap_or(false);
-        let step = lock(&shared.pace).checked(player.to_u128(), on_disk, Instant::now());
-        run(&shared, ctx, player, step)
+    scheduler::run_on(Owner::of_entity(player), CHECK, move |_| {
+        let key = player.to_u128();
+        let found = lock(&shared.pace).checked(key, on_disk(player), Instant::now());
+        match found {
+            Found::OnDisk => tell_over(lock(&shared.retries).saved()),
+            Found::TooEarly => return check_later(&shared, player),
+            Found::Missing => lock(&shared.retries).missing(key, Instant::now()),
+        }
+        Ok(())
+    })?;
+    Ok(())
+}
+
+fn on_disk(player: Uuid) -> bool {
+    OfflinePlayer::of(player).data_on_disk().unwrap_or(false)
+}
+
+/// The server's own lines name every failed write; this warns once until it is over.
+fn refused(core: &Core, player: Uuid, error: &Error) {
+    if lock(&core.retries).refused(player.to_u128(), Instant::now()) {
+        warn_unsaved(error);
+    }
+}
+
+fn warn_unsaved(why: impl std::fmt::Display) {
+    soulshale_plugin::warn!(
+        "player data cannot be saved, trying again less and less often until it can: {why}"
+    );
+}
+
+fn tell_over(over: bool) {
+    if over {
+        soulshale_plugin::info!("player data is saved again");
+    }
+}
+
+/// Sees to the players left to the retries, in the background.
+pub fn watch(core: &Arc<Core>) -> Result<()> {
+    let shared = Arc::clone(core);
+    scheduler::every(Owner::Background, ROUND, ROUND, move |_| retry(&shared))?;
+    Ok(())
+}
+
+/// Lets go of the players whose data is on disk by now, and starts the next try.
+fn retry(core: &Arc<Core>) -> Result<()> {
+    let now = Instant::now();
+    let held = lock(&core.retries).due_looks(now);
+    for key in held {
+        let player = Uuid::from_u128(key);
+        let there = on_disk(player);
+        let seen = lock(&core.retries).seen(key, there, now);
+        tell_over(seen.over);
+        if seen.write {
+            soon(core, player, true);
+        }
+    }
+    let Some((key, warn)) = lock(&core.retries).turn(now) else {
+        return Ok(());
+    };
+    if warn {
+        warn_unsaved("it has not reached the disk");
+    }
+    let shared = Arc::clone(core);
+    let player = Uuid::from_u128(key);
+    scheduler::run_on(Owner::of_entity(player), 0, move |ctx| {
+        let done = credits::mark(&shared, ctx, player).and_then(|()| write(&shared, ctx, player));
+        match done {
+            Ok(()) => lock(&shared.retries).taken(key),
+            Err(e) => refused(&shared, player, &e),
+        }
+        Ok(())
     })?;
     Ok(())
 }
@@ -101,11 +173,14 @@ fn write(core: &Core, ctx: &Ctx<'_>, player: Uuid) -> Result<()> {
 /// to come happens now, so that the money is safe without waiting for that save.
 pub fn leaving(core: &Core, ctx: &Ctx<'_>, player: Uuid) {
     let unwritten = lock(&core.pace).forget(player.to_u128());
-    let done = credits::mark(core, ctx, player).and_then(|()| match unwritten {
+    let held = lock(&core.retries).forget(player.to_u128());
+    let done = credits::mark(core, ctx, player).and_then(|()| match unwritten || held {
         true => write(core, ctx, player),
         false => Ok(()),
     });
-    if let Err(e) = done {
-        soulshale_plugin::warn!("the open money of a leaving player is not saved: {e}");
+    if let Err(e) = done
+        && lock(&core.retries).warn()
+    {
+        warn_unsaved(e);
     }
 }

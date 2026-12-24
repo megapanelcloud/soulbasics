@@ -11,6 +11,8 @@ pub const STOCK: u32 = 40;
 /// How often one write comes back to the stock. With an empty stock this is the rate, so it is
 /// one a second.
 pub const REFILL: Duration = Duration::from_secs(1);
+/// A write not on disk after this long is missing there. A younger one may just be on its way.
+const SETTLED: Duration = Duration::from_millis(900);
 const TICK: Duration = Duration::from_millis(50);
 
 #[derive(Debug, Default)]
@@ -32,6 +34,17 @@ struct State {
     unchecked: bool,
     /// A task that looks for it there is on its way.
     checking: bool,
+    /// When the last write was asked for.
+    written: Option<Instant>,
+}
+
+/// What a look for a write on disk found.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Found {
+    OnDisk,
+    /// A newer write is on its way: to be looked at again.
+    TooEarly,
+    Missing,
 }
 
 /// What a task does now.
@@ -89,14 +102,6 @@ impl Pace {
         step(state, now)
     }
 
-    /// A write failed: its money is still unsaved and the next look writes it.
-    pub fn failed(&mut self, player: u128) {
-        let state = self.0.entry(player).or_default();
-        state.unsaved = true;
-        state.at_once = true;
-        state.unchecked = true;
-    }
-
     /// Whether a task has to be started that looks later whether a write for money already
     /// taken reached the disk.
     pub fn wants_check(&mut self, player: u128) -> bool {
@@ -105,16 +110,20 @@ impl Pace {
             .is_some_and(|state| state.unchecked && !std::mem::replace(&mut state.checking, true))
     }
 
-    /// That task runs. Data that is not on disk is written again.
-    pub fn checked(&mut self, player: u128, on_disk: bool, now: Instant) -> Step {
+    /// That task runs.
+    pub fn checked(&mut self, player: u128, on_disk: bool, now: Instant) -> Found {
         let state = self.0.entry(player).or_default();
         state.checking = false;
-        if !on_disk {
-            state.unsaved = true;
-            state.at_once = true;
+        let young = |at: Instant| now.saturating_duration_since(at) < SETTLED;
+        if !on_disk && state.written.is_some_and(young) {
+            return Found::TooEarly;
         }
-        state.unchecked = state.unsaved;
-        step(state, now)
+        state.unchecked = false;
+        if on_disk {
+            Found::OnDisk
+        } else {
+            Found::Missing
+        }
     }
 
     /// Forgets a player who left or joined; whether a write was still to come.
@@ -154,6 +163,7 @@ fn step(state: &mut State, now: Instant) -> Step {
         state.since.get_or_insert(now);
     }
     state.unchecked |= state.at_once;
+    state.written = Some(now);
     state.unsaved = false;
     state.at_once = false;
     Step::Save
@@ -266,22 +276,23 @@ mod tests {
     }
 
     #[test]
-    fn money_taken_is_written_until_it_is_on_disk() {
+    fn a_write_for_money_taken_is_looked_for_on_disk() {
         let (mut pace, now) = (Pace::default(), Instant::now());
         pace.moved(1, true);
         assert_eq!(pace.next_tick(1, now), Step::Save);
         assert!(pace.wants_check(1));
         assert!(!pace.wants_check(1));
-        assert_eq!(pace.checked(1, false, now), Step::Save);
-        assert!(pace.wants_check(1));
-        assert_eq!(pace.checked(1, true, now), Step::Nothing);
+        assert_eq!(pace.checked(1, false, now + REFILL), Found::Missing);
         assert!(!pace.wants_check(1));
-        // A write that failed outright comes again, whatever the disk holds.
-        pace.failed(1);
+        // A newer write since the task was started: no verdict yet.
+        pace.moved(1, true);
+        assert_eq!(pace.next_tick(1, now + REFILL), Step::Save);
         assert!(pace.wants_check(1));
-        assert_eq!(pace.checked(1, true, now), Step::Save);
+        assert_eq!(pace.checked(1, false, now + REFILL + MS), Found::TooEarly);
+        assert!(pace.wants_check(1));
+        assert_eq!(pace.checked(1, true, now + REFILL + MS), Found::OnDisk);
+        assert!(!pace.wants_check(1));
         // Money given is open until it is seen in the file, which is looked at elsewhere.
-        pay(&mut pace, now);
         pace.forget(1);
         assert_eq!(pay(&mut pace, now), Step::Save);
         assert!(!pace.wants_check(1));

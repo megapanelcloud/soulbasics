@@ -92,7 +92,12 @@ that saves of the server's own carry it too. If such a save still takes the sold
 the player's data is saved again as soon as no further money comes for a moment, at most once a
 second. Money another plugin takes or moves between accounts is not
 paced: the player's data is saved on the next tick, as the money is already gone. A second later
-SoulBasics asks Soulshale whether that save is on disk, and saves again until it is.
+SoulBasics asks Soulshale whether that save is on disk, and saves again if it is not.
+
+A save that fails or does not reach the disk is tried again after about a second, then with twice
+the pause each time, up to a minute, and for all players together at most once a second. Purchases
+and sales of those players wait for their next try. The log gets one warning, and one line once
+player data is saved again; the server still logs each failed try itself.
 
 - Open money shows in `/balance` and `/baltop` at once. It cannot be paid to others or spent
   until it is covered, usually within a fraction of a second, and within about a second or so
@@ -116,6 +121,9 @@ What this does not cover:
 - With sales on every tick, a hard crash can cost the newest sale, even before the stock of saves
   is empty.
 - With an empty stock, a server killed within about a second of payments can undo all of them.
+- While player data cannot be saved, a crash can cost what was bought since. Once the cause is
+  fixed, that is written at the player's next try: up to a minute later, and one player a second
+  when many wait.
 - A purchase is written at once, before the bought items are saved. A kill within a fraction of a
   second can lose its price.
 - Money given to a player who is offline is written at once. So is money another plugin gives
