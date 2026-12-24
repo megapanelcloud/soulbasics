@@ -79,9 +79,9 @@ paced: the player's data is saved on the next tick, as the money is already gone
 - A server killed before that is sorted out at the next start: with the number in the saved data
   the money is paid out, without it the sale is undone, as the items are still in the inventory.
   The log names the player and the sum.
-- With auto saving off (`/save-off`), the server does not write the file of a player who quit.
-  Their money from a sale stays open until the next `/save-all`, their next join or the server
-  stop. A server killed before that undoes the sale.
+- A payment that is not saved yet is saved when the player leaves, with auto saving off
+  (`/save-off`) too. Their money stays open only if that write fails; then it waits for the next
+  `/save-all`, their next join or the server stop, and a server killed before that undoes the sale.
 - If a player's file cannot be read, the money stays open and the log says why. A missing file is
   reported once per start.
 - `/eco set` and `/eco reset` replace open money too; `/eco take` takes covered money first.
@@ -90,9 +90,9 @@ What this does not cover:
 
 - A sale can lose its money: when a world save falls between the sale and the next tick and the
   server is then killed, the saved inventory is without the items and without the number.
-- Someone paid all the time, with an empty stock of saves, can lose a sale when the server is
-  killed up to about a second after it. With payments on every tick the newest sale is at risk at
-  any moment.
+- With sales on every tick, a hard crash can cost the newest sale, even before the stock of saves
+  is empty.
+- With an empty stock, a server killed within about a second of payments can undo all of them.
 - A purchase is written at once, before the bought items are saved. A kill within a fraction of a
   second can lose its price.
 - Money given to a player who is offline is written at once. So is money another plugin gives
@@ -105,15 +105,21 @@ What this does not cover:
 
 ## Deleting a player's data
 
-`/deletedata <player>` says what would go, `/deletedata <player> confirm` does it (permission
-`soulbasics.deletedata`, operators and the console).
+`/deletedata <player>` says what would go and shows the player's UUID;
+`/deletedata <uuid> confirm` deletes exactly that account (permission `soulbasics.deletedata`,
+operators and the console). `confirm` after a name only shows the preview.
+
+A name belongs to whoever used it last. When someone else has joined with a player's former name,
+reach the former player's data by their UUID: `/deletedata <uuid>`. The server log shows it at each
+login.
 
 - It removes the balance with any open money, the stored name, homes, the `/back` place, the
   `/tptoggle` and `/paytoggle` switches, and waiting teleport requests and cooldown, and then
   rewrites `data.log` so that the old lines are gone from it.
 - It is refused while the player is online.
 - Warps, the spawn and kits are server settings and stay, whoever made them.
-- A player who joins again gets a new account with the starting balance.
+- A player who joins again gets a new account with the starting balance. So does `/pay` or `/eco`
+  to their name: it creates the account and the name entry again.
 
 What SoulBasics cannot remove:
 

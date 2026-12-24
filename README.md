@@ -36,16 +36,13 @@ SoulBasics is an independent rebuild. It is not made or endorsed by the Essentia
 
 ![A teleport request with accept and deny buttons](docs/images/teleport-request.png)
 
-The pictures show the plugin on a Soulshale server, taken with
-[minecraft-web-client](https://github.com/zardoy/minecraft-web-client), not with the official game.
-
 ## Install
 
 1. Put `soulbasics-<version>.soul` from the releases into the server's `plugins/` folder.
 2. Restart the server. `plugins/soulbasics/` gets `config.toml` and `kits.toml`.
 
 The release package is built for Linux x86_64. It needs Soulshale `v0.1.0-beta.37+mc26.4.1` or
-newer and was tested with `v0.1.0-beta.38+mc26.4.1`. Do not run it together with another economy
+newer and was tested with `v0.1.0-beta.38+mc26.4.1` and `v0.1.0-beta.39+mc26.4.1`. Do not run it together with another economy
 or home plugin that uses the same commands.
 
 ## Commands
@@ -75,7 +72,7 @@ from a permission plugin.
 | `/createkit <name> <seconds>`, `/kitcreate` | Makes a kit of everything you carry, up to 36 stacks; `-1`: once per player | `createkit` | operators |
 | `/delkit <name>`, `/remkit`, `/rmkit`, `/deletekit` | Removes a kit; one created again under the name counts as a new kit | `delkit` | operators |
 | `/kitreset <name> [player]`, `/resetkit` | Ends your waiting time, or that of a player who is online | `kitreset` | operators |
-| `/deletedata <player> [confirm]` | Deletes everything SoulBasics has stored about a player who is offline; also from the console ([what stays](docs/CONFIGURATION.md#deleting-a-players-data)) | `deletedata` | operators |
+| `/deletedata <player> [confirm]` | Shows, then with the UUID and `confirm` deletes, everything SoulBasics has stored about a player who is offline; also from the console ([details](docs/CONFIGURATION.md#deleting-a-players-data)) | `deletedata` | operators |
 
 Further permissions:
 

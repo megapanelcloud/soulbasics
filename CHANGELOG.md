@@ -6,8 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- `/deletedata <player>` deletes everything SoulBasics has stored about a player who is offline,
-  after a confirmation (permission `soulbasics.deletedata`).
+- `/deletedata <player>` shows what SoulBasics has stored about a player who is offline, with
+  their UUID, and `/deletedata <uuid> confirm` deletes exactly that (permission
+  `soulbasics.deletedata`). A UUID also reaches the data of someone whose name has passed to
+  another player.
 
 ### Changed
 

@@ -2,6 +2,7 @@
 
 pub mod cooldown;
 pub mod credits;
+pub mod ids;
 pub mod journal;
 pub mod kits;
 pub mod ledger;

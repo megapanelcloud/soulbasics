@@ -1,16 +1,18 @@
-//! `/deletedata <player> [confirm]`: removes everything stored about a player, for privacy
-//! requests.
+//! `/deletedata <player|uuid> [confirm]`: removes everything stored about a player, for privacy
+//! requests. Only a UUID is confirmed: a name may have passed to someone else.
 
 use std::sync::Arc;
 
-use soulshale_plugin::{Command, Ctx, Invocation, Player, Result, Uuid, scheduler};
+use soulshale_plugin::{
+    ClickEvent, Command, Component, Ctx, Invocation, OfflinePlayer, Player, Result, Uuid, scheduler,
+};
 
 use super::{Loader, add, command, word};
 use crate::SoulBasics;
 use crate::core::lock;
 use crate::game::accounts;
-use crate::logic::{credits, ledger, purge};
-use crate::messages::{fail, player_of, reply, tell};
+use crate::logic::{credits, ids, ledger, purge};
+use crate::messages::{self, fail, player_of, reply, tell};
 
 pub fn register(load: &mut Loader) -> Result<()> {
     add(load, &["deletedata"], |name| {
@@ -22,15 +24,20 @@ pub fn register(load: &mut Loader) -> Result<()> {
     })
 }
 
-/// The player that was named, if anything is stored about them and they are not here. A
-/// player who is online would go on using the account that is deleted under them.
+/// The player that was named or whose UUID was given, if anything is stored about them and
+/// they are not here. A player who is online would go on using the account that is deleted
+/// under them.
 fn target(this: &SoulBasics, inv: &Invocation<'_>) -> std::result::Result<(Uuid, String), i32> {
     let typed = inv.string("player").unwrap_or_default();
     let refuse = |key: &str, name: &str| {
         reply(inv, key, &[name]);
         Err(0)
     };
-    let Some((player, name)) = accounts::find(&this.core, typed) else {
+    let found = match ids::parse(typed) {
+        Some(id) => Some(by_uuid(this, Uuid::from_u128(id))),
+        None => accounts::find(&this.core, typed),
+    };
+    let Some((player, name)) = found else {
         return refuse("error.no-player", typed);
     };
     if Player::new(player).name().is_ok() {
@@ -41,6 +48,19 @@ fn target(this: &SoulBasics, inv: &Invocation<'_>) -> std::result::Result<(Uuid,
         return refuse("error.data-none", &name);
     }
     Ok((player, name))
+}
+
+/// The player of a UUID with their name; the UUID stands in when no name is known, as for
+/// someone whose name has passed on.
+fn by_uuid(this: &SoulBasics, player: Uuid) -> (Uuid, String) {
+    let id = accounts::id(player);
+    let name = this
+        .core
+        .store
+        .read(|t| ledger::name(t, &id).map(str::to_owned))
+        .or_else(|| OfflinePlayer::of(player).name().ok().flatten())
+        .unwrap_or_else(|| ids::format(player.to_u128()));
+    (player, name)
 }
 
 /// Says what would be deleted.
@@ -55,21 +75,33 @@ fn preview(this: &SoulBasics, _: &Ctx<'_>, inv: &Invocation<'_>) -> Result<i32> 
         (balance, credits::total(t, &id), purge::homes(t, &id))
     });
     let core = &this.core;
+    let uuid = ids::format(player.to_u128());
     reply(
         inv,
         "data.confirm",
         &[
             &name,
+            &uuid,
             &core.money(balance),
             &core.money(open),
             &homes.to_string(),
-            &name,
+            &uuid,
         ],
     );
+    if let Some(sender) = player_of(inv) {
+        let line = format!("/deletedata {uuid} confirm");
+        let button: Component = messages::component::<&str>("data.confirm-button", &[])
+            .click(ClickEvent::SuggestCommand(line));
+        Player::new(sender).send(button)?;
+    }
     Ok(1)
 }
 
-fn delete(this: &SoulBasics, _: &Ctx<'_>, inv: &Invocation<'_>) -> Result<i32> {
+fn delete(this: &SoulBasics, ctx: &Ctx<'_>, inv: &Invocation<'_>) -> Result<i32> {
+    // Behind a name may be another account than the one a preview showed.
+    if inv.string("player").and_then(ids::parse).is_none() {
+        return preview(this, ctx, inv);
+    }
     let (player, name) = match target(this, inv) {
         Ok(found) => found,
         Err(code) => return Ok(code),
