@@ -63,17 +63,18 @@ What another plugin gives an online player, such as a shop paying for sold items
 file (`<world>/players/data/<uuid>.dat`). Once the file holds that number, it also holds the
 inventory without the sold items, and the money is *covered*.
 
-A plugin may pay many times a second, so these saves are paced. The first payment after a quiet
-second is saved on the next tick; further ones are saved together, at most about once a second
-for each player. The number is put on the player at once in any case, so that saves of the
-server's own carry it too. If such a save still takes the sold items along without the number,
+Each payment is saved on the next tick. A jobs plugin may pay many times a second, without end,
+so every player has a stock of 40 such saves, and one comes back each second. Someone paid all
+the time empties it; from then on their payments are saved together, about once a second. A
+series of sales stays within the stock. The number is put on the player at once in any case, so
+that saves of the server's own carry it too. If such a save still takes the sold items along without the number,
 the player's data is saved again as soon as no further money comes for a moment, at most once a
 second. Money another plugin takes or moves between accounts is not
 paced: the player's data is saved on the next tick, as the money is already gone.
 
 - Open money shows in `/balance` and `/baltop` at once. It cannot be paid to others or spent
   until it is covered, usually within a fraction of a second, and within about a second or so
-  while payments keep coming. `/pay` says that the money is still being saved; a shop sees too
+  for someone who is paid all the time. `/pay` says that the money is still being saved; a shop sees too
   little money.
 - A server killed before that is sorted out at the next start: with the number in the saved data
   the money is paid out, without it the sale is undone, as the items are still in the inventory.
@@ -89,6 +90,9 @@ What this does not cover:
 
 - A sale can lose its money: when a world save falls between the sale and the next tick and the
   server is then killed, the saved inventory is without the items and without the number.
+- Someone paid all the time, with an empty stock of saves, can lose a sale when the server is
+  killed up to about a second after it. With payments on every tick the newest sale is at risk at
+  any moment.
 - A purchase is written at once, before the bought items are saved. A kill within a fraction of a
   second can lose its price.
 - Money given to a player who is offline is written at once. So is money another plugin gives

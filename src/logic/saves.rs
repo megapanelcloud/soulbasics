@@ -1,25 +1,32 @@
-//! How often a player's data file is written after other plugins moved their money. A jobs
-//! plugin may pay many times a second; writing the whole file each time slows the server.
+//! How often a player's data file is written after other plugins moved their money. A series of
+//! sales is written payment by payment; someone paid all the time, as by a jobs plugin, is
+//! slowed down, as writing the whole file each time slows the server.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-/// The shortest time between two writes that only money given to a player asks for.
-pub const PAUSE: Duration = Duration::from_secs(1);
+/// Writes for money given that a player has in stock; each of those goes out on the next tick.
+/// 40 covers two seconds of a sale on every tick, so that a series of sales is never held back.
+pub const STOCK: u32 = 40;
+/// How often one write comes back to the stock. With an empty stock this is the rate, so it is
+/// one a second.
+pub const REFILL: Duration = Duration::from_secs(1);
 const TICK: Duration = Duration::from_millis(50);
 
 #[derive(Debug, Default)]
 struct State {
-    saved: Option<Instant>,
+    /// Writes missing from the stock, and since when the next one is on its way back.
+    used: u32,
+    since: Option<Instant>,
     /// A task that only puts the number on the player is on its way.
     marking: bool,
     /// A task for the next tick is on its way.
     queued: bool,
-    /// A task for the end of the pause is on its way.
+    /// A task for the next write back in stock is on its way.
     delayed: bool,
     /// Money moved since the last write.
     unsaved: bool,
-    /// One of those moves does not wait for the pause.
+    /// One of those moves does not wait for the stock.
     at_once: bool,
 }
 
@@ -71,7 +78,7 @@ impl Pace {
         step(state, now)
     }
 
-    /// The task for the end of the pause runs.
+    /// The task that waited for the stock runs.
     pub fn pause_over(&mut self, player: u128, now: Instant) -> Step {
         let state = self.0.entry(player).or_default();
         state.delayed = false;
@@ -84,24 +91,39 @@ impl Pace {
     }
 }
 
+impl State {
+    fn refill(&mut self, now: Instant) {
+        let Some(since) = self.since else { return };
+        let passed = now.saturating_duration_since(since).as_millis() / REFILL.as_millis();
+        let back = u32::try_from(passed).unwrap_or(u32::MAX).min(self.used);
+        self.used -= back;
+        self.since = (self.used > 0).then(|| since + REFILL * back);
+    }
+}
+
 fn step(state: &mut State, now: Instant) -> Step {
     if !state.unsaved {
         return Step::Nothing;
     }
-    let left = state.saved.map_or(Duration::ZERO, |saved| {
-        PAUSE.saturating_sub(now.saturating_duration_since(saved))
-    });
-    if state.at_once || left.is_zero() {
-        state.saved = Some(now);
-        state.unsaved = false;
-        state.at_once = false;
-        return Step::Save;
+    state.refill(now);
+    // Money already taken is written whatever the stock holds, and uses none of it.
+    if !state.at_once {
+        if state.used >= STOCK {
+            if std::mem::replace(&mut state.delayed, true) {
+                return Step::Nothing;
+            }
+            let left = state.since.map_or(Duration::ZERO, |since| {
+                REFILL.saturating_sub(now.saturating_duration_since(since))
+            });
+            let ticks = left.as_millis().div_ceil(TICK.as_millis()).max(1);
+            return Step::Wait(u64::try_from(ticks).unwrap_or(1));
+        }
+        state.used += 1;
+        state.since.get_or_insert(now);
     }
-    if std::mem::replace(&mut state.delayed, true) {
-        return Step::Nothing;
-    }
-    let ticks = left.as_millis().div_ceil(TICK.as_millis()).max(1);
-    Step::Wait(u64::try_from(ticks).unwrap_or(1))
+    state.unsaved = false;
+    state.at_once = false;
+    Step::Save
 }
 
 #[cfg(test)]
@@ -110,15 +132,26 @@ mod tests {
 
     const MS: Duration = Duration::from_millis(1);
 
+    /// One payment and the task of the next tick.
+    fn pay(pace: &mut Pace, now: Instant) -> Step {
+        pace.moved(1, false);
+        pace.next_tick(1, now)
+    }
+
+    fn empty(pace: &mut Pace, now: Instant) {
+        for _ in 0..STOCK {
+            assert_eq!(pay(pace, now), Step::Save);
+        }
+    }
+
     #[test]
-    fn the_first_payment_is_written_on_the_next_tick() {
+    fn payments_of_one_tick_share_a_write() {
         let (mut pace, now) = (Pace::default(), Instant::now());
         assert!(pace.moved(1, false));
         // Further payments in the same tick use the same task.
         assert!(!pace.moved(1, false));
         assert_eq!(pace.next_tick(1, now), Step::Save);
         assert!(pace.moved(1, false));
-        assert_eq!(pace.next_tick(1, now + PAUSE), Step::Save);
     }
 
     #[test]
@@ -133,61 +166,78 @@ mod tests {
     }
 
     #[test]
-    fn frequent_payments_are_written_once_a_second() {
+    fn the_stock_writes_each_payment_and_then_holds_back() {
+        let (mut pace, now) = (Pace::default(), Instant::now());
+        empty(&mut pace, now);
+        assert_eq!(pay(&mut pace, now + MS * 310), Step::Wait(14));
+        assert_eq!(pay(&mut pace, now + MS * 400), Step::Nothing);
+        assert_eq!(pace.pause_over(1, now + REFILL), Step::Save);
+        // Another player has their own.
+        pace.moved(2, false);
+        assert_eq!(pace.next_tick(2, now + REFILL), Step::Save);
+    }
+
+    #[test]
+    fn the_stock_fills_again_up_to_its_size() {
+        let (mut pace, now) = (Pace::default(), Instant::now());
+        empty(&mut pace, now);
+        let later = now + REFILL * 3 + MS * 500;
+        for _ in 0..3 {
+            assert_eq!(pay(&mut pace, later), Step::Save);
+        }
+        // The half second already passed counts towards the next one.
+        assert_eq!(pay(&mut pace, later), Step::Wait(10));
+        assert_eq!(pace.pause_over(1, now + REFILL * 4), Step::Save);
+        empty(&mut pace, now + REFILL * 1000);
+        assert_eq!(pay(&mut pace, now + REFILL * 1000), Step::Wait(20));
+    }
+
+    #[test]
+    fn someone_paid_all_the_time_is_written_once_a_second() {
         let (mut pace, start) = (Pace::default(), Instant::now());
-        let (mut saves, mut wake) = (0, None);
-        // 20 payments a second for ten seconds.
-        for tick in 0..200_u32 {
+        let (mut saves, mut wake) = (Vec::new(), None);
+        // 20 payments a second for a minute.
+        for tick in 0..1200_u32 {
             let now = start + TICK * tick;
+            let mut steps = Vec::new();
             if wake == Some(tick) {
                 wake = None;
-                match pace.pause_over(1, now) {
-                    Step::Save => saves += 1,
+                steps.push(pace.pause_over(1, now));
+            }
+            steps.push(pay(&mut pace, now));
+            for step in steps {
+                match step {
+                    Step::Save => saves.push(tick),
                     Step::Wait(ticks) => wake = Some(tick + u32::try_from(ticks).unwrap()),
                     Step::Nothing => {}
                 }
             }
-            assert!(pace.moved(1, false));
-            match pace.next_tick(1, now) {
-                Step::Save => saves += 1,
-                Step::Wait(ticks) => wake = Some(tick + u32::try_from(ticks).unwrap()),
-                Step::Nothing => {}
-            }
         }
-        assert_eq!(saves, 10);
+        assert!((0..40).all(|tick| saves.contains(&tick)));
+        assert_eq!(saves.iter().filter(|tick| **tick >= 600).count(), 30);
     }
 
     #[test]
-    fn a_waiting_payment_is_written_at_the_end_of_the_pause() {
+    fn money_taken_neither_waits_nor_uses_the_stock() {
         let (mut pace, now) = (Pace::default(), Instant::now());
-        pace.moved(1, false);
-        pace.next_tick(1, now);
-        pace.moved(1, false);
-        assert_eq!(pace.next_tick(1, now + MS * 310), Step::Wait(14));
-        pace.moved(1, false);
-        assert_eq!(pace.next_tick(1, now + MS * 400), Step::Nothing);
-        assert_eq!(pace.pause_over(1, now + PAUSE), Step::Save);
-    }
-
-    #[test]
-    fn money_taken_does_not_wait() {
-        let (mut pace, now) = (Pace::default(), Instant::now());
-        pace.moved(1, false);
-        pace.next_tick(1, now);
-        pace.moved(1, false);
-        assert_eq!(pace.next_tick(1, now + MS * 100), Step::Wait(18));
+        for _ in 0..STOCK * 2 {
+            pace.moved(1, true);
+            assert_eq!(pace.next_tick(1, now), Step::Save);
+        }
+        empty(&mut pace, now);
+        assert_eq!(pay(&mut pace, now + MS * 100), Step::Wait(18));
         pace.moved(1, true);
         assert_eq!(pace.next_tick(1, now + MS * 200), Step::Save);
-        // That write covered what waited for the pause.
-        assert_eq!(pace.pause_over(1, now + PAUSE), Step::Nothing);
+        // That write covered what waited.
+        assert_eq!(pace.pause_over(1, now + REFILL), Step::Nothing);
     }
 
     #[test]
     fn leaving_tells_whether_a_write_was_still_to_come() {
         let (mut pace, now) = (Pace::default(), Instant::now());
-        pace.moved(1, false);
-        pace.next_tick(1, now);
+        empty(&mut pace, now);
         assert!(!pace.forget(1));
+        empty(&mut pace, now);
         pace.moved(1, false);
         assert!(pace.forget(1));
         assert!(pace.moved(1, false));

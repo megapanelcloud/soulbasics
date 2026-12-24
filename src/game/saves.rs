@@ -12,8 +12,8 @@ use crate::logic::saves::Step;
 
 /// Another plugin moved this player's money, most likely for items. The number goes on the
 /// player at once, so that whatever is saved from then on carries it with the inventory. The
-/// write follows on the next tick and is paced, except `at_once`: money already taken is not
-/// protected by an open credit.
+/// write follows on the next tick; for someone paid all the time it is paced, except
+/// `at_once`: money already taken is not protected by an open credit.
 pub fn soon(core: &Arc<Core>, player: Uuid, at_once: bool) {
     // A task for a player who is not here would never run.
     if Player::new(player).name().is_err() {

@@ -11,11 +11,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- Frequent payments from other plugins no longer write the player's file each time: at most about
-  once a second for each player. The first payment after a quiet second is written as before.
-  Money stays open until the write that covers it shows in the file.
-  When sales follow each other within a second, a server killed a fraction of a second after the
-  last one can lose one of them.
+- A player who is paid all the time by another plugin, as by a jobs plugin, no longer has their
+  file written for every payment: after a stock of 40 writes, which fills again by one a second,
+  it is written about once a second. A series of sales is written payment by payment as before.
+  Money stays open until the write that covers it shows in the file. For someone paid all the
+  time, a server killed up to about a second after a sale can lose it.
 - The teleport cooldown starts when a teleport is accepted, not when the player arrives, and is
   taken back when the teleport fails or is cancelled.
 - `/tpahere` brings the player to where the sender is at the time of the teleport, not to where

@@ -20,9 +20,9 @@ SoulBasics is an independent rebuild. It is not made or endorsed by the Essentia
 
 - **Money** that survives a killed server: payments are written before the player is told about
   them and are never half done. Money from a shop sale can be spent once the player's file on disk
-  shows the sale, so a kill does not leave both the items and the money. However often a plugin
-  pays, a player's file is written for it only about once a second. A kill within a fraction
-  of a second of a shop deal can still lose it ([details](docs/CONFIGURATION.md#data)). Amounts
+  shows the sale, so a kill does not leave both the items and the money. For someone paid all
+  the time, as by a jobs plugin, their file is written only about once a second. A kill within
+  a moment of a shop deal can still lose it ([details](docs/CONFIGURATION.md#data)). Amounts
   are whole cents.
 - **Economy service**: shops and other plugins use the same accounts through Soulshale's standard
   economy, for example [SoulShop](https://github.com/megapanelcloud/soulshop).
