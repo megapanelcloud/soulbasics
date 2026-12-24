@@ -114,12 +114,20 @@ fn delete(this: &SoulBasics, ctx: &Ctx<'_>, inv: &Invocation<'_>) -> Result<i32>
         soulshale_plugin::error!("player data could not be deleted: {e:?}");
         return fail(inv, "error.save", &[]);
     }
+    // Someone who joined since they were seen to be offline has lost their new session's
+    // account with it.
+    if let Ok(joined) = Player::new(player).name()
+        && let Err(e) = accounts::open(&this.core, player, Some(&joined))
+    {
+        soulshale_plugin::error!("no account for {joined}: {e:?}");
+    }
     let key = player.to_u128();
     lock(&this.core.requests).forget(key);
     lock(&this.core.teleports).cooldowns.forget(key);
     // The old lines are still in the file until it is written anew.
     let core = Arc::clone(&this.core);
     let to = player_of(inv);
+    let deleted = name.clone();
     let task = scheduler::run_async(move || match core.store.compact() {
         Ok(()) => tell(to, "data.deleted", &[&name]),
         Err(e) => {
@@ -128,7 +136,7 @@ fn delete(this: &SoulBasics, ctx: &Ctx<'_>, inv: &Invocation<'_>) -> Result<i32>
         }
     });
     if task.is_err() {
-        return fail(inv, "error.save", &[]);
+        return fail(inv, "error.data-rewrite", &[&deleted]);
     }
     Ok(1)
 }

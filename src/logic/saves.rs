@@ -85,6 +85,16 @@ impl Pace {
         step(state, now)
     }
 
+    /// A write failed, so its money is still unsaved, and no longer waits for the stock.
+    /// Whether a task has to be started that tries again; one already waiting for the stock
+    /// does that too.
+    pub fn failed(&mut self, player: u128) -> bool {
+        let state = self.0.entry(player).or_default();
+        state.unsaved = true;
+        state.at_once = true;
+        !std::mem::replace(&mut state.delayed, true)
+    }
+
     /// Forgets a player who left or joined; whether a write was still to come.
     pub fn forget(&mut self, player: u128) -> bool {
         self.0.remove(&player).is_some_and(|state| state.unsaved)
@@ -230,6 +240,18 @@ mod tests {
         assert_eq!(pace.next_tick(1, now + MS * 200), Step::Save);
         // That write covered what waited.
         assert_eq!(pace.pause_over(1, now + REFILL), Step::Nothing);
+    }
+
+    #[test]
+    fn a_failed_write_is_tried_again() {
+        let (mut pace, now) = (Pace::default(), Instant::now());
+        pace.moved(1, true);
+        assert_eq!(pace.next_tick(1, now), Step::Save);
+        assert!(pace.failed(1));
+        // One task for the retry, however many writes fail until it runs.
+        assert!(!pace.failed(1));
+        assert_eq!(pace.pause_over(1, now + REFILL), Step::Save);
+        assert!(pace.failed(1));
     }
 
     #[test]

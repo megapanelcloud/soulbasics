@@ -79,6 +79,8 @@
   "soulbasics.error.tpa-self": "Du kannst dir selbst keine Anfrage schicken.",
   "soulbasics.error.tpa-off": "%s nimmt keine Teleport-Anfragen an.",
   "soulbasics.error.no-request": "Es gibt keine offene Anfrage.",
+  "soulbasics.error.tpa-wait": "Warte %s und nimm dann erneut an. Die Anfrage bleibt offen.",
+  "soulbasics.error.tpa-wait-other": "%s muss noch %s bis zum nächsten Teleport warten. Nimm dann erneut an.",
   "soulbasics.error.no-kits": "Es gibt keine Kits für dich.",
   "soulbasics.error.no-kit": "Es gibt kein Kit %s. %s zeigt deine.",
   "soulbasics.error.kit-wait": "Warte %s, bevor du dieses Kit erneut nimmst.",

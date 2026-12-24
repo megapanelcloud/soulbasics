@@ -91,7 +91,8 @@ series of sales stays within the stock. The number is put on the player at once 
 that saves of the server's own carry it too. If such a save still takes the sold items along without the number,
 the player's data is saved again as soon as no further money comes for a moment, at most once a
 second. Money another plugin takes or moves between accounts is not
-paced: the player's data is saved on the next tick, as the money is already gone.
+paced: the player's data is saved on the next tick, as the money is already gone. A save that
+fails is tried again about once a second.
 
 - Open money shows in `/balance` and `/baltop` at once. It cannot be paid to others or spent
   until it is covered, usually within a fraction of a second, and within about a second or so

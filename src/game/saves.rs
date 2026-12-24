@@ -10,6 +10,9 @@ use crate::core::{Core, lock};
 use crate::game::credits;
 use crate::logic::saves::Step;
 
+/// How long after a failed write the next try comes, in ticks.
+const RETRY: u64 = 20;
+
 /// Another plugin moved this player's money, most likely for items. The number goes on the
 /// player at once, so that whatever is saved from then on carries it with the inventory. The
 /// write follows on the next tick; for someone paid all the time it is paced, except
@@ -52,19 +55,38 @@ fn mark_now(core: &Arc<Core>, player: Uuid) {
 }
 
 fn run(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid, step: Step) -> Result<()> {
-    credits::mark(core, ctx, player)?;
+    let marked = credits::mark(core, ctx, player);
     match step {
-        Step::Save => write(core, ctx, player)?,
-        Step::Wait(ticks) => {
-            let shared = Arc::clone(core);
-            scheduler::run_on(Owner::of_entity(player), ticks, move |ctx| {
-                let step = lock(&shared.pace).pause_over(player.to_u128(), Instant::now());
-                run(&shared, ctx, player, step)
-            })?;
+        Step::Save => {
+            let written = marked.and_then(|()| write(core, ctx, player));
+            if written.is_err() {
+                retry(core, player);
+            }
+            return written;
         }
+        Step::Wait(ticks) => later(core, player, ticks)?,
         Step::Nothing => {}
     }
+    marked
+}
+
+/// Looks again in `ticks` at what is still to write.
+fn later(core: &Arc<Core>, player: Uuid, ticks: u64) -> Result<()> {
+    let shared = Arc::clone(core);
+    scheduler::run_on(Owner::of_entity(player), ticks, move |ctx| {
+        let step = lock(&shared.pace).pause_over(player.to_u128(), Instant::now());
+        run(&shared, ctx, player, step)
+    })?;
     Ok(())
+}
+
+/// Money already taken is protected by nothing but the write, so a failed one comes again.
+fn retry(core: &Arc<Core>, player: Uuid) {
+    if lock(&core.pace).failed(player.to_u128())
+        && let Err(e) = later(core, player, RETRY)
+    {
+        soulshale_plugin::warn!("a failed save is not tried again: {e}");
+    }
 }
 
 fn write(core: &Core, ctx: &Ctx<'_>, player: Uuid) -> Result<()> {
