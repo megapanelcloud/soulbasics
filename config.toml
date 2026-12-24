@@ -1,0 +1,46 @@
+# SoulBasics settings. Restart the server after a change.
+config-version = 1
+
+[money]
+# Amounts are written as text ("12.50") or whole numbers.
+starting-balance = 0
+max-balance = "10000000000000"
+minimum-pay = "0.01"
+currency-symbol = "$"
+# true: "5$" instead of "$5".
+symbol-suffix = false
+currency-name = "Dollar"
+currency-name-plural = "Dollars"
+# Entries of one /baltop page.
+baltop-size = 10
+
+[teleport]
+# Seconds a player has to stand still before a teleport starts.
+warmup = 0
+# Seconds between two teleports of a player.
+cooldown = 0
+# Seconds without damage after a teleport.
+invulnerability = 4
+# Look for a safe place instead of putting a player into lava, walls or the void.
+safety = true
+
+[tpa]
+# Seconds a teleport request waits for an answer.
+expires = 120
+# How many requests may wait for one player.
+max-requests = 5
+
+[homes]
+# /home without any home set goes to spawn.
+spawn-if-no-home = true
+
+# A player has one home. With soulbasics.sethome.multiple the number of "default",
+# with soulbasics.sethome.multiple.<group> the number of that group; the highest counts.
+[home-limits]
+default = 3
+vip = 5
+staff = 10
+
+[warps]
+# true: /warp <name> also needs soulbasics.warps.<name>.
+per-warp-permission = false

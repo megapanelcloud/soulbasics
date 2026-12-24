@@ -1,0 +1,35 @@
+[package]
+name = "soulbasics"
+version = "0.1.2"
+edition = "2024"
+rust-version = "1.99"
+license = "GPL-3.0-or-later"
+description = "Money, homes, warps, teleport requests and kits for Soulshale, rebuilt after EssentialsX."
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+soulshale-plugin = { git = "https://github.com/hthoene/soulshale", tag = "v0.1.0-beta.37+mc26.4.1" }
+toml = { version = "1.1", default-features = false, features = ["parse", "display", "serde", "std"] }
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+# Crash points: a server must keep running (tests are exempt, see clippy.toml).
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+todo = "warn"
+unimplemented = "warn"
+too_many_lines = "warn"
+indexing_slicing = "deny"
+
+[profile.release]
+# The host catches a plugin's panic; aborting would take the server down.
+panic = "unwind"
+lto = "fat"
+codegen-units = 1
+strip = "symbols"

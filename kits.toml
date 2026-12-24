@@ -1,0 +1,16 @@
+# Kits for /kit. The permission of a kit is soulbasics.kits.<name>; every player has
+# soulbasics.kits.tools. Restart the server after a change. Kits made with /createkit
+# are stored with the plugin's data and need no entry here.
+#
+# delay:   seconds between two uses, -1 for once per player
+# items:   "<item> <count>", or a whole stack as SNBT: '{id:"minecraft:bow",count:1}'
+# message: optional, shown to the player; placeholders of other plugins work
+
+[kits.tools]
+delay = 10
+items = [
+    "minecraft:stone_sword",
+    "minecraft:stone_shovel",
+    "minecraft:stone_pickaxe",
+    "minecraft:stone_axe",
+]

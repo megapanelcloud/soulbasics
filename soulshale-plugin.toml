@@ -1,0 +1,6 @@
+#:schema https://soulshale.org/schemas/soulshale-plugin-1.json
+format = 1
+name = "SoulBasics"
+description = "Money, homes, warps, spawn, teleport requests and kits. A native rebuild of the core of EssentialsX."
+image = "docs/images/icon.png"
+category = "economy"

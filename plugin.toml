@@ -1,0 +1,15 @@
+# The package description the server reads before it loads the library.
+id = "soulbasics"
+name = "SoulBasics"
+version = "0.1.2"
+# Plugin API version the plugin needs.
+api = "1.0"
+# Base name of the library: libsoulbasics.so, soulbasics.dll, libsoulbasics.dylib
+library = "soulbasics"
+threading = "concurrent"
+soft-depends = ["soulshale-placeholders", "soulshale-perms"]
+uses = ["files"]
+# Nothing runs while nobody is online: warmups and saves belong to a player's actions.
+sleep-safe = true
+authors = ["SoulBasics contributors"]
+description = "Money, homes, warps, spawn, teleport requests, back and kits."

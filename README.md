@@ -1,0 +1,137 @@
+<p align="center"><img src="docs/images/icon.png" alt="MegaPanel" width="128"></p>
+
+# SoulBasics
+
+Money, homes, warps, spawn, teleport requests and kits for [Soulshale](https://github.com/hthoene/soulshale):
+a native rebuild of the core of [EssentialsX](https://github.com/EssentialsX/Essentials).
+
+![Soulshale release](https://img.shields.io/badge/Soulshale-0.1.0--beta.37-blue)
+![Minecraft](https://img.shields.io/badge/Minecraft-26.4.1-green)
+![License](https://img.shields.io/badge/license-GPL--3.0--or--later-lightgrey)
+
+![Balance, payment and the richest players in chat](docs/images/money.png)
+
+> [!TIP]
+> **Need a Minecraft server?** Host your Soulshale server at [MegaPanel](https://megapanel.cloud/): free Soulshale package, plugins, console and backups in one panel.
+
+SoulBasics is an independent rebuild. It is not made or endorsed by the EssentialsX team.
+
+## Features
+
+- **Money** that survives a killed server: payments are written before the player is told about
+  them and are never half done. A kill within a fraction of a second of a shop deal can lose that
+  deal ([details](docs/CONFIGURATION.md#data)). Amounts are whole cents.
+- **Economy service**: shops and other plugins use the same accounts through Soulshale's standard
+  economy, for example [SoulShop](https://github.com/megapanelcloud/soulshop).
+- **Homes, warps, spawn** across all worlds, with a safe landing place instead of lava, walls or
+  the void.
+- **Teleport requests** with clickable answers, `/back`, warmup and cooldown.
+- **Kits** with permissions and waiting times, made in a file or from your inventory.
+- English and German, chosen by each player's client. Placeholders for other plugins.
+
+![Homes, warps and kits in chat](docs/images/homes-warps-kits.png)
+
+![A teleport request with accept and deny buttons](docs/images/teleport-request.png)
+
+The pictures show the plugin on a Soulshale server, taken with
+[minecraft-web-client](https://github.com/zardoy/minecraft-web-client), not with the official game.
+
+## Install
+
+1. Put `soulbasics-<version>.soul` from the releases into the server's `plugins/` folder.
+2. Restart the server. `plugins/soulbasics/` gets `config.toml` and `kits.toml`.
+
+The release package is built for Linux x86_64. It needs Soulshale `v0.1.0-beta.37+mc26.4.1` or
+newer and was tested with `v0.1.0-beta.38+mc26.4.1`. Do not run it together with another economy
+or home plugin that uses the same commands.
+
+## Commands
+
+Everyone may use the commands marked "everyone"; the others need operator status or the permission
+from a permission plugin.
+
+| Command | Does | Permission (`soulbasics.`) | Default |
+|---|---|---|---|
+| `/balance [player]`, `/bal`, `/money` | Shows a balance | `balance`, `balance.others` | everyone |
+| `/pay <player> <amount>` | Pays another player; `1k`, `2.5m`, `1,000` work, cents follow a point | `pay` | everyone |
+| `/paytoggle` | Stops or allows payments to you | `paytoggle` | everyone |
+| `/baltop [page]`, `/balancetop` | The richest players | `balancetop` | everyone |
+| `/eco give\|take\|set\|reset <player> [amount]`, `/economy` | Changes a balance; also from the console | `eco` | operators |
+| `/sethome [name]`, `/createhome` | Saves where you stand | `sethome` | everyone |
+| `/home [name]` | Goes home; `player:name` goes to another player's home | `home`, `home.others` | everyone, operators |
+| `/homes` | Lists your homes | `home` | everyone |
+| `/delhome <name>`, `/renamehome <name> <new>` | Removes or renames a home | `delhome`, `renamehome` | everyone |
+| `/warp [name]`, `/warps` | Goes to a warp or lists them | `warp`, `warp.list` | everyone |
+| `/setwarp <name>`, `/delwarp <name>`, `/warpinfo <name>` | Manages warps | `setwarp`, `delwarp`, `warpinfo` | operators |
+| `/spawn`, `/setspawn` | Goes to or sets the spawn | `spawn`, `setspawn` | everyone, operators |
+| `/back` | Returns to where you teleported from, or died | `back`, `back.ondeath` | everyone |
+| `/tpa <player>`, `/tpahere <player>` | Asks to go there, or to come here | `tpa`, `tpahere` | everyone |
+| `/tpaccept [player]`, `/tpdeny [player]`, `/tpacancel [player]` | Answers or takes back a request | `tpaccept`, `tpdeny`, `tpacancel` | everyone |
+| `/tptoggle` | Stops or allows requests to you | `tptoggle` | everyone |
+| `/kit [name]`, `/kits`, `/showkit <name>` | Takes, lists and shows kits | `kit`, `kits.<name>` | everyone; `kits.tools` everyone, other kits operators |
+| `/createkit <name> <seconds>` | Makes a kit of everything you carry, up to 36 stacks; `-1`: once per player | `createkit` | operators |
+| `/delkit <name>`, `/kitreset <name> [player]` | Removes a kit, ends a waiting time | `delkit`, `kitreset` | operators |
+
+Further permissions:
+
+| Permission (`soulbasics.`) | Effect | Default |
+|---|---|---|
+| `sethome.multiple`, `sethome.multiple.<group>` | More than one home, see `[home-limits]` | nobody |
+| `sethome.multiple.unlimited` | No home limit | operators |
+| `teleport.timer.bypass`, `teleport.cooldown.bypass` | No warmup, no cooldown | operators |
+| `kit.exemptdelay` | No waiting time for kits | operators |
+| `warps.<name>` | Use a warp when `per-warp-permission` is on | |
+
+A kit that was created while the server runs can be taken by operators at once; its permission
+appears in permission plugins after the next restart.
+
+## Configuration
+
+`plugins/soulbasics/config.toml` and `kits.toml`; every key is explained in
+[docs/CONFIGURATION.md](docs/CONFIGURATION.md).
+
+## Placeholders
+
+With [soulshale-placeholders](https://github.com/MobilGame06/soulshale-placeholders), or any plugin
+that resolves Soulshale's placeholders:
+
+| Placeholder | Value | Example |
+|---|---|---|
+| `%soulbasics_balance%` | The player's balance | `1234.50` |
+| `%soulbasics_balance_formatted%` | With the currency | `$1,234.50` |
+| `%soulbasics_homes%` | Number of homes | `2` |
+| `%soulbasics_baltop_name_1%` | Name on place 1 (any place) | `Steve` |
+| `%soulbasics_baltop_balance_1%` | Balance on place 1 | `$15,480.50` |
+
+The order of the richest is worked out in the background, so these two may be a little behind;
+`/baltop` shows an order at most 5 seconds old.
+
+## For plugin developers
+
+SoulBasics provides Soulshale's economy service (`soulshale_plugin::services::Economy`) with one
+currency (the empty name), two decimals and `transfer` in one step. Amounts given are rounded down
+to cents, amounts taken up.
+
+## Differences from EssentialsX
+
+Only the core was rebuilt, and some things behave differently; see
+[docs/DIFFERENCES.md](docs/DIFFERENCES.md). Data of EssentialsX is not imported.
+
+## Credits and license
+
+SoulBasics rebuilds features, commands and permissions of
+[EssentialsX](https://github.com/EssentialsX/Essentials), by the EssentialsX team and contributors
+(Zenexer, ementalo, Aelux, Brettflan, KimKandor, snowleo, ceulemans, Xeology, KHobbits, md_5,
+Iaccidentally, drtshock, vemacs, SupaHam, mdcfe, JRoy, pop4959 and others), based on Essentials,
+Copyright (C) 2011 Essentials Team.
+
+[NOTICE](NOTICE) lists the parts that follow the original closely.
+
+This program is free software under the [GNU General Public License, version 3](LICENSE) or later,
+without any warranty. Libraries in the package: [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES).
+The MegaPanel name and logo are not covered by the GPL-3.0 license.
+
+---
+Made by [MegaPanel](https://megapanel.cloud/) · Host your Soulshale server now at [megapanel.cloud](https://megapanel.cloud/)
+
+Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.

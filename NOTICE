@@ -1,0 +1,27 @@
+SoulBasics
+Copyright (C) 2026 SoulBasics contributors
+
+SoulBasics is a modified version of parts of EssentialsX, ported to Rust for Soulshale and
+changed in 2026. It is not made or endorsed by the EssentialsX team.
+
+Original work: EssentialsX, https://github.com/EssentialsX/Essentials
+  by the EssentialsX team and contributors (Zenexer, ementalo, Aelux, Brettflan, KimKandor,
+  snowleo, ceulemans, Xeology, KHobbits, md_5, Iaccidentally, drtshock, vemacs, SupaHam, mdcfe,
+  JRoy, pop4959 and others)
+Based on: Essentials, Copyright (C) 2011 Essentials Team
+License of the original: GNU General Public License, version 3 (GPL-3.0)
+
+These parts follow the original closely:
+
+- Command names, their aliases and the names of the permissions.
+- The list of permissions every player has, from `player-commands` (src/commands/mod.rs).
+- The kit `tools` in kits.toml: the same items and the same waiting time.
+- Keys and default values of config.toml: the home groups with 3, 5 and 10 homes,
+  spawn-if-no-home, per-warp-permission, the highest balance, the 120 seconds a teleport request
+  waits and the 4 seconds of protection after a teleport.
+- The rules for home limits (src/logic/places.rs), for movement during a warmup and for the
+  protection after a teleport (src/logic/timing.rs) and for safe teleport targets
+  (src/logic/safety.rs).
+
+SoulBasics is free software under the GNU General Public License, version 3 or later; see
+LICENSE. It comes without any warranty.
