@@ -165,6 +165,22 @@ pub fn settle(table: &Table, id: &str, saved: u64) -> Settled {
 /// Rounds of two ticks in which an account is looked at every time.
 const QUICK: u32 = 20;
 
+/// How long no further money must have come before an overtaken file is written again.
+const QUIET: u64 = 100;
+/// The shortest time between two such writes, so that steady payments stay paced.
+const AGAIN: u64 = 1000;
+/// How far a file's time may lag behind the clock the numbers come from.
+const COARSE: u64 = 10;
+/// Rounds still looked at every time after something was decided or a file was overtaken.
+const SETTLE: u32 = 4;
+
+/// What a player's file says about itself: the number it holds and when it was written.
+#[derive(Clone, Copy, Debug)]
+pub struct PlayerFile {
+    pub number: u64,
+    pub written: u64,
+}
+
 /// An account with open credits that is waiting for its player's file.
 #[derive(Debug, Default)]
 pub struct Waiting {
@@ -172,6 +188,8 @@ pub struct Waiting {
     rounds: u32,
     /// Rounds left to look every time, as the file was just written.
     eager: u32,
+    /// The number and time of the last write asked for because a file was overtaken.
+    repaired: Option<(u64, u64)>,
 }
 
 /// What a round does with a waiting account.
@@ -201,7 +219,28 @@ impl Waiting {
     /// reason to look often or to warn.
     pub fn progressed(&mut self) {
         self.rounds = QUICK;
-        self.eager = 0;
+        self.eager = self.eager.min(SETTLE);
+    }
+
+    /// The server writes a player's file on its own too, so a write can take the sold items
+    /// along without the number. Whether to write it again now: it is younger than the newest
+    /// open credit, does not show it, and no further money has come for a moment.
+    pub fn overtaken(&mut self, newest: u64, file: PlayerFile, now: u64) -> bool {
+        if file.number >= newest || newest > file.written.saturating_add(COARSE) {
+            return false;
+        }
+        if self
+            .repaired
+            .is_some_and(|(number, at)| number >= newest || now < at.saturating_add(AGAIN))
+        {
+            return false;
+        }
+        if now < newest.saturating_add(QUIET) {
+            self.eager = self.eager.max(SETTLE);
+            return false;
+        }
+        self.repaired = Some((newest, now));
+        true
     }
 }
 
@@ -342,6 +381,22 @@ mod tests {
         waiting.written();
         assert!((0..QUICK).all(|_| waiting.round().look));
         assert!(!waiting.round().look);
+    }
+
+    #[test]
+    fn a_file_written_without_the_newest_number_is_written_again() {
+        let mut waiting = Waiting::default();
+        let file = |number, written| PlayerFile { number, written };
+        // The file is older than the money: the items are still in it.
+        assert!(!waiting.overtaken(5000, file(4000, 4500), 6000));
+        // Younger and without the number, but more money may be on its way.
+        assert!(!waiting.overtaken(5000, file(4000, 5050), 5060));
+        assert!(waiting.overtaken(5000, file(4000, 5050), 5100));
+        assert!(!waiting.overtaken(5000, file(4000, 5050), 7000));
+        // Not more than once a second.
+        assert!(!waiting.overtaken(5500, file(5000, 5550), 5900));
+        assert!(waiting.overtaken(5500, file(5000, 5550), 6100));
+        assert!(!waiting.overtaken(8000, file(8000, 8050), 9000));
     }
 
     #[test]

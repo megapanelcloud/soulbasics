@@ -10,6 +10,7 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::UNIX_EPOCH;
 
 use flate2::read::GzDecoder;
 use soulshale_plugin::scheduler;
@@ -117,18 +118,23 @@ pub fn process() -> String {
 /// The largest player file that is read.
 const PLAYER_FILE: u64 = 64 << 20;
 
-/// The uncompressed data of one of the server's player files; `None` without the file.
-pub fn read_player_file(path: &Path) -> io::Result<Option<Vec<u8>>> {
+/// The uncompressed data of one of the server's player files and when it was written, in
+/// milliseconds since 1970; `None` without the file.
+pub fn read_player_file(path: &Path) -> io::Result<Option<(Vec<u8>, u64)>> {
     let file = match File::open(path) {
         Ok(file) => file,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e),
     };
+    let written = file.metadata()?.modified()?;
+    let written = written
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis());
     let mut data = Vec::new();
     GzDecoder::new(file)
         .take(PLAYER_FILE)
         .read_to_end(&mut data)?;
-    Ok(Some(data))
+    Ok(Some((data, u64::try_from(written).unwrap_or(u64::MAX))))
 }
 
 /// Writes `content` unless the file exists.

@@ -40,7 +40,7 @@ enum Undecided {
 
 /// The number the player's file holds, 0 for none; `None` without a file. The file itself,
 /// not the SDK's saved data: that also answers with saves not written yet (`/save-off`).
-fn saved_number(core: &Core, player: Uuid) -> Result<Option<u64>> {
+fn saved_number(core: &Core, player: Uuid) -> Result<Option<credits::PlayerFile>> {
     let folder = core
         .player_files
         .get()
@@ -56,7 +56,7 @@ fn saved_number(core: &Core, player: Uuid) -> Result<Option<u64>> {
     );
     let data =
         storage::read_player_file(&folder.join(file)).map_err(|e| Error::msg(e.to_string()))?;
-    let Some(data) = data else {
+    let Some((data, written)) = data else {
         return Ok(None);
     };
     let root = Compound::from_bytes(&data)?;
@@ -64,27 +64,28 @@ fn saved_number(core: &Core, player: Uuid) -> Result<Option<u64>> {
         Some(Nbt::Compound(values)) => values.get(MARK).and_then(Nbt::as_i64),
         _ => None,
     };
-    Ok(Some(
-        number.and_then(|n| u64::try_from(n).ok()).unwrap_or(0),
-    ))
+    Ok(Some(credits::PlayerFile {
+        number: number.and_then(|n| u64::try_from(n).ok()).unwrap_or(0),
+        written,
+    }))
 }
 
 /// Pays out or drops what the saved data of an account decides. Reads the player's file; says
-/// whether anything was decided, or why nothing could be.
-fn check(core: &Core, id: &str) -> std::result::Result<bool, Undecided> {
+/// what the file holds and whether anything was decided, or why nothing could be.
+fn check(core: &Core, id: &str) -> std::result::Result<(credits::PlayerFile, bool), Undecided> {
     let failed = |why: String| Undecided::Failed(why);
     let player =
         accounts::uuid(id).ok_or_else(|| failed("the account has no player id".to_owned()))?;
-    let saved = saved_number(core, player)
+    let file = saved_number(core, player)
         .map_err(|e| failed(format!("the player's data cannot be read: {e}")))?
         .ok_or(Undecided::NoFile)?;
     let settled = core.store.update(|t| {
-        let settled = credits::settle(t, id, saved);
+        let settled = credits::settle(t, id, file.number);
         let decided = !settled.changes.is_empty();
         Ok::<_, ()>((settled.changes, (decided, settled.undone)))
     });
     match settled {
-        Ok((decided, 0)) => Ok(decided),
+        Ok((decided, 0)) => Ok((file, decided)),
         Ok((decided, undone)) => {
             soulshale_plugin::info!(
                 "{}: {} given by another plugin was dropped, the saved player data does not \
@@ -92,10 +93,10 @@ fn check(core: &Core, id: &str) -> std::result::Result<bool, Undecided> {
                 accounts::name(core, player),
                 core.money(undone)
             );
-            Ok(decided)
+            Ok((file, decided))
         }
         Err(Failed::Write(e)) => Err(failed(format!("it cannot be written: {e}"))),
-        Err(Failed::Refused(())) => Ok(false),
+        Err(Failed::Refused(())) => Ok((file, false)),
     }
 }
 
@@ -148,10 +149,8 @@ fn round(core: &Arc<Core>) {
     for (id, due) in due {
         if due.look {
             let checked = check(core, &id);
-            if matches!(checked, Ok(true))
-                && let Some(waiting) = lock(&core.waiting).get_mut(&id)
-            {
-                waiting.progressed();
+            if let Ok((file, decided)) = &checked {
+                follow(core, &id, *file, *decided);
             }
             // After ten seconds, and then once a minute; a missing file only once.
             let tell = match checked {
@@ -168,6 +167,21 @@ fn round(core: &Arc<Core>) {
         {
             saves::soon(core, player, false);
         }
+    }
+}
+
+/// Notes what a look at the file brought, and writes it again if the server's own write
+/// overtook the newest credit.
+fn follow(core: &Arc<Core>, id: &str, file: credits::PlayerFile, decided: bool) {
+    let newest = core.store.read(|t| credits::markable(t, id));
+    let again = lock(&core.waiting).get_mut(id).is_some_and(|waiting| {
+        if decided {
+            waiting.progressed();
+        }
+        newest.is_some_and(|newest| waiting.overtaken(newest, file, now()))
+    });
+    if again && let Some(player) = accounts::uuid(id) {
+        saves::soon(core, player, true);
     }
 }
 

@@ -11,12 +11,17 @@ use crate::game::credits;
 use crate::logic::saves::Step;
 
 /// Another plugin moved this player's money, most likely for items. The number goes on the
-/// player on the next tick, so that any save from then on carries it. The write itself is
-/// paced, except `at_once`: money already taken is not protected by an open credit.
+/// player at once, so that whatever is saved from then on carries it with the inventory. The
+/// write follows on the next tick and is paced, except `at_once`: money already taken is not
+/// protected by an open credit.
 pub fn soon(core: &Arc<Core>, player: Uuid, at_once: bool) {
-    let key = player.to_u128();
     // A task for a player who is not here would never run.
-    if Player::new(player).name().is_err() || !lock(&core.pace).moved(key, at_once) {
+    if Player::new(player).name().is_err() {
+        return;
+    }
+    mark_now(core, player);
+    let key = player.to_u128();
+    if !lock(&core.pace).moved(key, at_once) {
         return;
     }
     let shared = Arc::clone(core);
@@ -26,6 +31,23 @@ pub fn soon(core: &Arc<Core>, player: Uuid, at_once: bool) {
     });
     if task.is_err() {
         lock(&core.pace).not_queued(key);
+    }
+}
+
+/// Puts the number on the player as soon as the caller is done, in the same tick where the
+/// server can: a write of the server's own may come before the next one.
+fn mark_now(core: &Arc<Core>, player: Uuid) {
+    let key = player.to_u128();
+    if !lock(&core.pace).wants_mark(key) {
+        return;
+    }
+    let shared = Arc::clone(core);
+    let task = scheduler::run_on(Owner::of_entity(player), 0, move |ctx| {
+        lock(&shared.pace).mark_done(key);
+        credits::mark(&shared, ctx, player)
+    });
+    if task.is_err() {
+        lock(&core.pace).mark_done(key);
     }
 }
 

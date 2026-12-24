@@ -11,6 +11,8 @@ const TICK: Duration = Duration::from_millis(50);
 #[derive(Debug, Default)]
 struct State {
     saved: Option<Instant>,
+    /// A task that only puts the number on the player is on its way.
+    marking: bool,
     /// A task for the next tick is on its way.
     queued: bool,
     /// A task for the end of the pause is on its way.
@@ -41,6 +43,18 @@ impl Pace {
         state.unsaved = true;
         state.at_once |= at_once;
         !std::mem::replace(&mut state.queued, true)
+    }
+
+    /// Whether a task has to be started that puts the number on the player at once.
+    pub fn wants_mark(&mut self, player: u128) -> bool {
+        !std::mem::replace(&mut self.0.entry(player).or_default().marking, true)
+    }
+
+    /// That task runs, or could not be started: money moved from now on needs another.
+    pub fn mark_done(&mut self, player: u128) {
+        if let Some(state) = self.0.get_mut(&player) {
+            state.marking = false;
+        }
     }
 
     /// The task for the next tick could not be started.
@@ -105,6 +119,17 @@ mod tests {
         assert_eq!(pace.next_tick(1, now), Step::Save);
         assert!(pace.moved(1, false));
         assert_eq!(pace.next_tick(1, now + PAUSE), Step::Save);
+    }
+
+    #[test]
+    fn every_payment_after_a_mark_asks_for_another() {
+        let mut pace = Pace::default();
+        assert!(pace.wants_mark(1));
+        assert!(!pace.wants_mark(1));
+        pace.mark_done(1);
+        assert!(pace.wants_mark(1));
+        pace.forget(1);
+        assert!(pace.wants_mark(1));
     }
 
     #[test]
