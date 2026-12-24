@@ -171,14 +171,14 @@ fn round(core: &Arc<Core>) {
 }
 
 /// Notes what a look at the file brought, and writes it again if the server's own write
-/// overtook the newest credit.
+/// overtook a credit.
 fn follow(core: &Arc<Core>, id: &str, file: credits::PlayerFile, decided: bool) {
-    let newest = core.store.read(|t| credits::markable(t, id));
+    let unshown = core.store.read(|t| credits::unshown(t, id, file.number));
     let again = lock(&core.waiting).get_mut(id).is_some_and(|waiting| {
         if decided {
             waiting.progressed();
         }
-        newest.is_some_and(|newest| waiting.overtaken(newest, file, now()))
+        unshown.is_some_and(|unshown| waiting.overtaken(unshown, file.written, now()))
     });
     if again && let Some(player) = accounts::uuid(id) {
         saves::soon(core, player, true);

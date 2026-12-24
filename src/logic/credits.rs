@@ -166,13 +166,24 @@ pub fn settle(table: &Table, id: &str, saved: u64) -> Settled {
 const QUICK: u32 = 20;
 
 /// How long no further money must have come before an overtaken file is written again.
-const QUIET: u64 = 100;
+const QUIET: u64 = 75;
 /// The shortest time between two such writes, so that steady payments stay paced.
 const AGAIN: u64 = 1000;
 /// How far a file's time may lag behind the clock the numbers come from.
 const COARSE: u64 = 10;
 /// Rounds still looked at every time after something was decided or a file was overtaken.
 const SETTLE: u32 = 4;
+
+/// The oldest open credit a file with this number does not show, and the newest one. `None`
+/// without one, or while the newest may not be put on the player ([`markable`]).
+pub fn unshown(table: &Table, id: &str, saved: u64) -> Option<(u64, u64)> {
+    let newest = markable(table, id)?;
+    let oldest = of(table, id)
+        .into_iter()
+        .find(|(number, _)| *number > saved)?
+        .0;
+    Some((oldest, newest))
+}
 
 /// What a player's file says about itself: the number it holds and when it was written.
 #[derive(Clone, Copy, Debug)]
@@ -222,11 +233,12 @@ impl Waiting {
         self.eager = self.eager.min(SETTLE);
     }
 
-    /// The server writes a player's file on its own too, so a write can take the sold items
-    /// along without the number. Whether to write it again now: it is younger than the newest
-    /// open credit, does not show it, and no further money has come for a moment.
-    pub fn overtaken(&mut self, newest: u64, file: PlayerFile, now: u64) -> bool {
-        if file.number >= newest || newest > file.written.saturating_add(COARSE) {
+    /// The server writes a player's file on its own too, so a write can take sold items along
+    /// without their number. Whether to write it again now: it is younger than a credit it
+    /// does not show ([`unshown`]), and no further money has come for a moment.
+    pub fn overtaken(&mut self, unshown: (u64, u64), written: u64, now: u64) -> bool {
+        let (oldest, newest) = unshown;
+        if oldest > written.saturating_add(COARSE) {
             return false;
         }
         if self
@@ -384,19 +396,28 @@ mod tests {
     }
 
     #[test]
-    fn a_file_written_without_the_newest_number_is_written_again() {
+    fn a_file_written_without_a_number_is_written_again() {
         let mut waiting = Waiting::default();
-        let file = |number, written| PlayerFile { number, written };
         // The file is older than the money: the items are still in it.
-        assert!(!waiting.overtaken(5000, file(4000, 4500), 6000));
-        // Younger and without the number, but more money may be on its way.
-        assert!(!waiting.overtaken(5000, file(4000, 5050), 5060));
-        assert!(waiting.overtaken(5000, file(4000, 5050), 5100));
-        assert!(!waiting.overtaken(5000, file(4000, 5050), 7000));
+        assert!(!waiting.overtaken((5000, 5000), 4500, 6000));
+        // Younger than the first of two sales, but more money may be on its way.
+        assert!(!waiting.overtaken((5000, 5300), 5050, 5310));
+        assert!(waiting.overtaken((5000, 5300), 5050, 5400));
+        assert!(!waiting.overtaken((5000, 5300), 5050, 7000));
         // Not more than once a second.
-        assert!(!waiting.overtaken(5500, file(5000, 5550), 5900));
-        assert!(waiting.overtaken(5500, file(5000, 5550), 6100));
-        assert!(!waiting.overtaken(8000, file(8000, 8050), 9000));
+        assert!(!waiting.overtaken((5500, 5500), 5550, 5900));
+        assert!(waiting.overtaken((5500, 5500), 5550, 6400));
+    }
+
+    #[test]
+    fn a_file_is_compared_with_the_oldest_credit_it_lacks() {
+        let mut table = accounts_with(0);
+        sell(&mut table, "a", 1, 1000);
+        sell(&mut table, "a", 2, 2000);
+        sell(&mut table, "a", 3, 3000);
+        assert_eq!(unshown(&table, "a", 1000), Some((2000, 3000)));
+        assert_eq!(unshown(&table, "a", 3000), None);
+        assert_eq!(unshown(&table, "b", 0), None);
     }
 
     #[test]

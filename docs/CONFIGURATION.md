@@ -67,8 +67,8 @@ A plugin may pay many times a second, so these saves are paced. The first paymen
 second is saved on the next tick; further ones are saved together, at most about once a second
 for each player. The number is put on the player at once in any case, so that saves of the
 server's own carry it too. If such a save still takes the sold items along without the number,
-the player's data is saved again as soon as no further money comes for a tenth of a second, at
-most once a second. Money another plugin takes or moves between accounts is not
+the player's data is saved again as soon as no further money comes for a moment, at most once a
+second. Money another plugin takes or moves between accounts is not
 paced: the player's data is saved on the next tick, as the money is already gone.
 
 - Open money shows in `/balance` and `/baltop` at once. It cannot be paid to others or spent
