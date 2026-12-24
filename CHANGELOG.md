@@ -2,6 +2,29 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.2.1] - 2026-12-24
+
+### Upgrading
+
+- Needs Soulshale `v0.1.0-beta.39+mc26.4.1` or newer; on an older server the plugin does not load.
+- Replace the `.soul` file and restart the server. Data, config, permissions and kits stay as
+  they are.
+
+### Changed
+
+- Money from a sale is covered once Soulshale reports the saved player data as written to disk.
+  SoulBasics no longer reads the player files itself, and the `flate2` crate is gone.
+- Name suggestions leave out the players hidden from the sender, for example by a vanish plugin.
+
+### Fixed
+
+- A save that fails after money was taken, as by a purchase, is tried again after a second.
+  Before, a crash soon after could cost the buyer both the price and the goods.
+- `/tpaccept` during the teleport cooldown no longer uses up the request.
+- A player who joins while `/deletedata` runs gets an account.
+- `/deletedata` no longer says the data could not be saved when it was deleted and only the
+  rewrite of the file could not start.
+
 ## [0.2.0] - 2026-12-24
 
 ### Upgrading
