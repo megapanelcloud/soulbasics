@@ -9,12 +9,15 @@ mod game;
 mod logic;
 mod messages;
 mod placeholders;
+mod sounds;
 mod storage;
 
 use std::sync::Arc;
 
 use soulshale_plugin::services::{ServicePriority, register_economy};
-use soulshale_plugin::{Concurrent, ConcurrentPlugin, Ctx, Error, Load, Player, Result, data_dir};
+use soulshale_plugin::{
+    Concurrent, ConcurrentPlugin, Ctx, Error, Load, Player, Result, data_dir, translations,
+};
 
 use crate::core::Core;
 use crate::logic::{kits, settings};
@@ -34,12 +37,13 @@ fn start() -> Result<Core> {
             .and_then(|()| storage::read_text(&path))
             .map_err(|e| failed(name, e.to_string()))
     };
-    let (settings, mut problems) =
-        settings::read(&read("config.toml", include_str!("../config.toml"))?)
-            .map_err(|e| failed("config.toml", e))?;
+    let config = read("config.toml", include_str!("../config.toml"))?;
+    let (settings, mut problems) = settings::read(&config).map_err(|e| failed("config.toml", e))?;
+    problems.extend(messages::configure(&config));
     let (kits, kit_problems) = kits::read_file(&read("kits.toml", include_str!("../kits.toml"))?)
         .map_err(|e| failed("kits.toml", e))?;
     problems.extend(kit_problems);
+    own_texts(&dir.join("lang"));
     for problem in problems {
         soulshale_plugin::warn!("{problem}");
     }
@@ -60,6 +64,18 @@ fn start() -> Result<Core> {
         .update(|t| Ok::<_, ()>((logic::credits::started(t, &storage::process()), ())))
         .map_err(|e| failed(storage::DATA_FILE, format!("{e:?}")))?;
     Ok(Core::new(settings, store, kits))
+}
+
+/// Puts the operator's texts over the ones of the package.
+fn own_texts(folder: &std::path::Path) {
+    for (locale, text) in storage::read_texts(folder) {
+        let registered = text
+            .map_err(|e| e.to_string())
+            .and_then(|t| translations::register(&locale, &t).map_err(|e| e.to_string()));
+        if let Err(e) = registered {
+            soulshale_plugin::warn!("lang/{locale}.json is not used: {e}");
+        }
+    }
 }
 
 impl ConcurrentPlugin for SoulBasics {

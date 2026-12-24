@@ -2,6 +2,35 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.2.0] - 2026-12-24
+
+### Upgrading
+
+- Replace the `.soul` file and restart the server. Data, commands, permissions and kits stay as
+  they are.
+- `config.toml` may get a new `[messages]` section (prefix, colour, sounds); without it the
+  defaults apply. See [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
+- `plugins/soulbasics/lang/` is now read: each `<locale>.json` there replaces texts of the package.
+  If the folder holds old copies of the package's files, delete them.
+
+### Added
+
+- A `[messages]` section in `config.toml`: the prefix, the accent colour and sounds on or off.
+- Own texts: a `plugins/soulbasics/lang/<locale>.json` replaces single texts of the package.
+- A command that lacks an argument says how it is written, instead of the server's "unknown
+  command".
+- Names in `/homes`, `/warps` and `/kits` can be clicked, `/baltop` has buttons for its pages, and
+  a sent teleport request has a button to cancel it.
+- Short sounds for refused commands, received money and kits, teleport requests and teleports.
+
+### Changed
+
+- All chat messages have one prefix and the same few colours; errors say what to do next.
+- The warmup counts down above the hotbar, and "Teleported." appears there instead of in chat.
+- `/showkit` names items in the reader's language, `/warpinfo` shows whole block coordinates and
+  the world by its name.
+- Reworded English and German texts.
+
 ## [0.1.5] - 2026-12-24
 
 ### Added

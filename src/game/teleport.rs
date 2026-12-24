@@ -15,7 +15,8 @@ use crate::logic::cooldown::Cooldowns;
 use crate::logic::places::Place;
 use crate::logic::safety::{self, Border, Bounds};
 use crate::logic::timing;
-use crate::messages::send;
+use crate::messages::{Arg, action_bar, clear_action_bar, post, send};
+use crate::sounds::{self, Sound};
 
 /// The warmup looks at the player this often, in ticks.
 const WATCH: u64 = 5;
@@ -161,7 +162,16 @@ pub fn start(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid, to: impl Into<Target
         .warming
         .insert(player.to_u128(), warming.trip.ticket);
     send(player, "teleport.warmup", &[timing::duration(warmup)]);
+    countdown(player, warmup * 20);
     watch(warming, warmup * 20)
+}
+
+/// Shows the seconds left above the hotbar, once a second.
+fn countdown(player: Uuid, ticks: u64) {
+    if ticks > 0 && ticks.is_multiple_of(20) {
+        let left = timing::duration(ticks / 20);
+        action_bar(player, "teleport.countdown", &[&left]);
+    }
 }
 
 fn health(ctx: &Ctx<'_>, player: Uuid) -> Result<f64> {
@@ -186,11 +196,13 @@ fn watch(mut warming: Warmup, left: u64) -> Result<()> {
             );
         if !stayed || health < warming.health {
             lock(&core.teleports).warming.remove(&key);
+            clear_action_bar(player);
             send(player, "error.warmup-cancelled", NONE);
             return Ok(());
         }
         // Healing and being hurt again counts too.
         warming.health = health;
+        countdown(player, left - step);
         if left > step {
             return watch(warming, left - step);
         }
@@ -254,7 +266,8 @@ fn depart(ctx: &Ctx<'_>, trip: Trip, to: Target) -> Result<()> {
 fn load(ctx: &Ctx<'_>, trip: Trip, to: Place) -> Result<()> {
     let player = trip.player;
     let Ok(world) = World::find(&to.world) else {
-        send(player, "error.no-world", &[to.world.as_str()]);
+        let args = vec![Arg::world(&to.world)];
+        post(Some(player), "error.no-world", args);
         return Ok(());
     };
     let mode = u32::try_from(game_mode_of(ctx, player)?).unwrap_or(game_mode::SURVIVAL);
@@ -371,5 +384,6 @@ fn arrived(journey: &Journey) {
         state.cooldowns.arrived(key, *ticket);
     }
     remember(core, *player, &journey.from);
-    send(*player, "teleport.done", NONE);
+    action_bar(*player, "teleport.done", &[]);
+    sounds::play(*player, Sound::Arrived);
 }

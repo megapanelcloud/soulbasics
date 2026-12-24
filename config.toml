@@ -1,6 +1,14 @@
 # SoulBasics settings. Restart the server after a change.
 config-version = 1
 
+[messages]
+# Written before every chat message; "" for none.
+prefix = "Basics"
+# Colour of the prefix and of clickable commands: a name (gold) or "#rrggbb".
+color = "#5ec8ff"
+# Short sounds for refused commands, money, kits, teleports and requests.
+sounds = true
+
 [money]
 # Amounts are written as text ("12.50") or whole numbers.
 starting-balance = 0

@@ -3,7 +3,7 @@
 use soulshale_plugin::{ArgType, Command, Ctx, Invocation, Owner, Player, Result, Uuid, scheduler};
 
 use super::kits::{self, GENERATION, STORED, data_key};
-use super::{Loader, add, command, player_name, word};
+use super::{Loader, add, command, player_name, usage, word};
 use crate::SoulBasics;
 use crate::logic::kits::{Item, Kit, generation_after};
 use crate::logic::places;
@@ -12,13 +12,20 @@ use crate::messages::{fail, reply};
 pub fn register(load: &mut Loader) -> Result<()> {
     add(load, &["createkit", "kitcreate"], |name| {
         command(name, "createkit")
-            .then(word("name").then(Command::argument("delay", ArgType::Word).executes(create)))
+            .executes(usage("createkit"))
+            .then(
+                word("name")
+                    .executes(usage("createkit"))
+                    .then(Command::argument("delay", ArgType::Word).executes(create)),
+            )
     })?;
     add(load, &["delkit", "remkit", "rmkit", "deletekit"], |name| {
-        command(name, "delkit").then(word("name").suggests(kits::suggest).executes(delete))
+        command(name, "delkit")
+            .executes(usage("delkit"))
+            .then(word("name").suggests(kits::suggest).executes(delete))
     })?;
     add(load, &["kitreset", "resetkit"], |name| {
-        command(name, "kitreset").then(
+        command(name, "kitreset").executes(usage("kitreset")).then(
             word("name")
                 .suggests(kits::suggest)
                 .executes(|this, ctx, inv| {
@@ -78,7 +85,7 @@ fn create(this: &SoulBasics, ctx: &Ctx<'_>, inv: &Invocation<'_>) -> Result<i32>
         return fail(inv, "error.name", &[]);
     };
     let Some(delay) = inv.string("delay").and_then(|d| d.parse::<i64>().ok()) else {
-        return fail(inv, "error.amount", &[]);
+        return fail(inv, "error.delay", &[]);
     };
     let items = carried(ctx, player)?;
     if items.is_empty() {

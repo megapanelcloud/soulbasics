@@ -13,10 +13,12 @@ mod warps;
 use std::collections::HashSet;
 
 use soulshale_plugin::{
-    ArgType, Command, Concurrent, Load, PermissionDefault, Player, Result, SuggestRequest,
+    ArgType, Command, Concurrent, Ctx, Invocation, Load, PermissionDefault, Player, Result,
+    SuggestRequest,
 };
 
 use crate::SoulBasics;
+use crate::messages::{self, Arg};
 
 type Node = Command<SoulBasics, Concurrent>;
 type Loader = Load<SoulBasics, Concurrent>;
@@ -135,6 +137,17 @@ fn matching(all: impl IntoIterator<Item = String>, request: &SuggestRequest<'_>)
         .filter(|entry| entry.to_ascii_lowercase().starts_with(&typed))
         .take(100)
         .collect()
+}
+
+/// Says how a command is written, for one that lacks an argument.
+fn usage(
+    command: &'static str,
+) -> impl Fn(&SoulBasics, &Ctx<'_>, &Invocation<'_>) -> Result<i32> + Send + Sync + 'static {
+    move |_, _, inv| {
+        let args = vec![Arg::usage(command)];
+        messages::post(messages::player_of(inv), "error.usage", args);
+        Ok(0)
+    }
 }
 
 /// A word argument that suggests the online players.

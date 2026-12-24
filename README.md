@@ -30,7 +30,10 @@ SoulBasics is an independent rebuild. It is not made or endorsed by the Essentia
   the void.
 - **Teleport requests** with clickable answers, `/back`, warmup and cooldown.
 - **Kits** with permissions and waiting times, made in a file or from your inventory.
-- English and German, chosen by each player's client. Placeholders for other plugins.
+- **Clear messages**: one prefix and a few colours, errors that say what to do, clickable names
+  and buttons, a few short sounds that can be turned off.
+- English and German, chosen by each player's client; every text can be replaced. Placeholders
+  for other plugins.
 
 ![Homes, warps and kits in chat](docs/images/homes-warps-kits.png)
 
@@ -87,10 +90,13 @@ Further permissions:
 A kit that was created while the server runs can be taken by operators at once; its permission
 appears in permission plugins after the next restart.
 
+SoulBasics does not ask a vanish plugin who is hidden: the name suggestions of `/balance`, `/pay`,
+`/eco` and `/kitreset` list every online player, and `/tpa` reaches a hidden player too.
+
 ## Configuration
 
-`plugins/soulbasics/config.toml` and `kits.toml`; every key is explained in
-[docs/CONFIGURATION.md](docs/CONFIGURATION.md).
+`plugins/soulbasics/config.toml` and `kits.toml`; every key, and how to replace texts, is explained
+in [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 
 ## Placeholders
 

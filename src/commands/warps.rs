@@ -2,12 +2,12 @@
 
 use soulshale_plugin::{Ctx, Invocation, Player, Result, Sender, SuggestRequest, World};
 
-use super::{Loader, add, command, matching, word};
+use super::{Loader, add, command, matching, usage, word};
 use crate::SoulBasics;
 use crate::game::{locations, teleport};
 use crate::logic::ledger;
 use crate::logic::places::{self, Place};
-use crate::messages::{fail, reply};
+use crate::messages::{self, Arg, fail, link, player_of, reply};
 use crate::storage::Failed;
 
 const WARP: &str = "warp/";
@@ -23,13 +23,19 @@ pub fn register(load: &mut Loader) -> Result<()> {
         command(name, "warp.list").executes(list)
     })?;
     add(load, &["setwarp", "createwarp"], |name| {
-        command(name, "setwarp").then(word("name").executes(set))
+        command(name, "setwarp")
+            .executes(usage("setwarp"))
+            .then(word("name").executes(set))
     })?;
     add(load, &["delwarp", "remwarp", "rmwarp"], |name| {
-        command(name, "delwarp").then(word("name").suggests(suggest).executes(delete))
+        command(name, "delwarp")
+            .executes(usage("delwarp"))
+            .then(word("name").suggests(suggest).executes(delete))
     })?;
     add(load, &["warpinfo"], |name| {
-        command(name, "warpinfo").then(word("name").suggests(suggest).executes(info))
+        command(name, "warpinfo")
+            .executes(usage("warpinfo"))
+            .then(word("name").suggests(suggest).executes(info))
     })?;
     add(load, &["spawn"], |name| {
         command(name, "spawn").executes(spawn)
@@ -107,7 +113,9 @@ fn list(this: &SoulBasics, _: &Ctx<'_>, inv: &Invocation<'_>) -> Result<i32> {
     if warps.is_empty() {
         return fail(inv, "error.no-warps", &[]);
     }
-    reply(inv, "warp.list", &[&warps.join(", ")]);
+    let warps = warps.iter().map(|w| link(w, format!("/warp {w}")));
+    let args = vec![Arg::list(warps.collect())];
+    messages::post(player_of(inv), "warp.list", args);
     Ok(1)
 }
 
@@ -169,8 +177,10 @@ fn info(this: &SoulBasics, _: &Ctx<'_>, inv: &Invocation<'_>) -> Result<i32> {
     let Some((name, place)) = find(this, typed) else {
         return fail(inv, "error.no-warp", &[typed]);
     };
-    let [x, y, z] = [place.x, place.y, place.z].map(|n| format!("{n:.1}"));
-    reply(inv, "warp.info", &[&name, &place.world, &x, &y, &z]);
+    // The block the warp is in.
+    let [x, y, z] = [place.x, place.y, place.z].map(|n| Arg::value(format!("{:.0}", n.floor())));
+    let args = vec![Arg::value(name), Arg::world(&place.world), x, y, z];
+    messages::post(player_of(inv), "warp.info", args);
     Ok(1)
 }
 

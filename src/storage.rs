@@ -312,6 +312,23 @@ fn bloated(length: u64, shortest: u64) -> bool {
     length >= REWRITE_FROM && length >= shortest.saturating_mul(GROWTH)
 }
 
+/// The operator's own texts: every `<locale>.json` in the folder, with its locale.
+pub fn read_texts(folder: &Path) -> Vec<(String, std::io::Result<String>)> {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return Vec::new();
+    };
+    let mut files: Vec<_> = entries
+        .filter_map(|entry| {
+            let path = entry.ok()?.path();
+            let json = path.extension().is_some_and(|e| e == "json");
+            let locale = path.file_stem()?.to_str()?.to_ascii_lowercase();
+            json.then(|| (locale, read_text(&path)))
+        })
+        .collect();
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    files
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

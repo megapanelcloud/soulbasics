@@ -8,6 +8,9 @@ so. Amounts are written as text (`"12.50"`) or whole numbers.
 | Key | Default | Meaning |
 |---|---|---|
 | `config-version` | `1` | Version of this file |
+| `[messages] prefix` | `"Basics"` | Written before chat messages, up to 32 characters; `""` for none |
+| `[messages] color` | `"#5ec8ff"` | Colour of the prefix, the page buttons and clickable commands: a name such as `gold`, or `"#rrggbb"` |
+| `[messages] sounds` | `true` | Short sounds, heard only by the player they are for |
 | `[money] starting-balance` | `0` | Balance of a new account |
 | `[money] max-balance` | `"10000000000000"` | No account grows beyond this; also the highest possible value |
 | `[money] minimum-pay` | `"0.01"` | Smallest `/pay` |
@@ -24,6 +27,24 @@ so. Amounts are written as text (`"12.50"`) or whole numbers.
 | `[homes] spawn-if-no-home` | `true` | `/home` without a home goes to spawn |
 | `[home-limits] <group>` | `default = 3`, `vip = 5`, `staff = 10` | Homes with `soulbasics.sethome.multiple` (`default`) or `soulbasics.sethome.multiple.<group>`; without either a player has one |
 | `[warps] per-warp-permission` | `false` | `/warp <name>` also needs `soulbasics.warps.<name>` |
+
+## Texts
+
+Players read English or German, as their game is set. To change a text, or to add a language, put
+a file `plugins/soulbasics/lang/<locale>.json` into the server folder, for example `en_us.json`,
+`de.json` (all German locales) or `fr_fr.json`. It only needs the keys you change; the others stay
+as they are. The keys and the English texts are in
+[lang/en_us.json](https://github.com/megapanelcloud/soulbasics/blob/main/lang/en_us.json), and
+`%s` stands for a name, an amount or a command, in the order of the English text (`%1$s`, `%2$s`
+to change the order).
+
+```json
+{
+  "soulbasics.money.balance": "You have %s."
+}
+```
+
+The message of a kit is written in `kits.toml`, not here.
 
 ## kits.toml
 

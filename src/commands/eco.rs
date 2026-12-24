@@ -1,8 +1,8 @@
 //! `/eco give|take|set|reset`, for operators and the console.
 
-use soulshale_plugin::{Command, Ctx, Invocation, Player, Result};
+use soulshale_plugin::{Ctx, Invocation, Player, Result};
 
-use super::{Loader, add, amount, command, player_name};
+use super::{Loader, Node, add, amount, command, player_name, usage};
 use crate::SoulBasics;
 use crate::game::accounts;
 use crate::logic::ledger::{self, Refused};
@@ -20,7 +20,7 @@ enum Change {
 pub fn register(load: &mut Loader) -> Result<()> {
     add(load, &["eco", "economy"], |name| {
         let with_amount = |word_: &str, change: Change| {
-            Command::literal(word_).then(player_name("player").then(amount().executes(
+            let amount = amount().executes(
                 move |this: &SoulBasics, ctx: &Ctx<'_>, inv: &Invocation<'_>| {
                     let typed = inv.string("amount").unwrap_or_default().trim();
                     let Some(cents) = money::parse(typed) else {
@@ -28,18 +28,21 @@ pub fn register(load: &mut Loader) -> Result<()> {
                     };
                     run(this, ctx, inv, change, cents)
                 },
-            )))
+            );
+            Node::literal(word_)
+                .executes(usage("eco"))
+                .then(player_name("player").executes(usage("eco")).then(amount))
         };
+        let reset = player_name("player").executes(|this, ctx, inv| {
+            let starting = this.core.settings.starting_balance;
+            run(this, ctx, inv, Change::Set, starting)
+        });
         command(name, "eco")
+            .executes(usage("eco"))
             .then(with_amount("give", Change::Give))
             .then(with_amount("take", Change::Take))
             .then(with_amount("set", Change::Set))
-            .then(
-                Command::literal("reset").then(player_name("player").executes(|this, ctx, inv| {
-                    let starting = this.core.settings.starting_balance;
-                    run(this, ctx, inv, Change::Set, starting)
-                })),
-            )
+            .then(Node::literal("reset").executes(usage("eco")).then(reset))
     })
 }
 

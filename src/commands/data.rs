@@ -4,23 +4,25 @@
 use std::sync::Arc;
 
 use soulshale_plugin::{
-    ClickEvent, Command, Component, Ctx, Invocation, OfflinePlayer, Player, Result, Uuid, scheduler,
+    Command, Ctx, Invocation, OfflinePlayer, Player, Result, TextColor, Uuid, scheduler,
 };
 
-use super::{Loader, add, command, word};
+use super::{Loader, add, command, usage, word};
 use crate::SoulBasics;
 use crate::core::lock;
 use crate::game::accounts;
 use crate::logic::{credits, ids, ledger, purge};
-use crate::messages::{self, fail, player_of, reply, tell};
+use crate::messages::{self, Arg, fail, player_of, reply, tell};
 
 pub fn register(load: &mut Loader) -> Result<()> {
     add(load, &["deletedata"], |name| {
-        command(name, "deletedata").then(
-            word("player")
-                .executes(preview)
-                .then(Command::literal("confirm").executes(delete)),
-        )
+        command(name, "deletedata")
+            .executes(usage("deletedata"))
+            .then(
+                word("player")
+                    .executes(preview)
+                    .then(Command::literal("confirm").executes(delete)),
+            )
     })
 }
 
@@ -76,23 +78,20 @@ fn preview(this: &SoulBasics, _: &Ctx<'_>, inv: &Invocation<'_>) -> Result<i32> 
     });
     let core = &this.core;
     let uuid = ids::format(player.to_u128());
-    reply(
-        inv,
-        "data.confirm",
-        &[
-            &name,
-            &uuid,
-            &core.money(balance),
-            &core.money(open),
-            &homes.to_string(),
-            &uuid,
-        ],
-    );
-    if let Some(sender) = player_of(inv) {
-        let line = format!("/deletedata {uuid} confirm");
-        let button: Component = messages::component::<&str>("data.confirm-button", &[])
-            .click(ClickEvent::SuggestCommand(line));
-        Player::new(sender).send(button)?;
+    let line = format!("/deletedata {uuid} confirm");
+    let args = vec![
+        Arg::value(name),
+        Arg::value(uuid),
+        Arg::value(core.money(balance)),
+        Arg::value(core.money(open)),
+        Arg::value(homes.to_string()),
+        Arg::command(line.clone()),
+    ];
+    let to = player_of(inv);
+    messages::post(to, "data.confirm", args);
+    if let Some(sender) = to {
+        let button = messages::suggest_button("data.confirm-button", TextColor::RED, line);
+        messages::buttons(sender, vec![button]);
     }
     Ok(1)
 }

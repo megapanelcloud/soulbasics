@@ -2,13 +2,13 @@
 
 use soulshale_plugin::{ArgType, Command, Ctx, Invocation, Player, Result, Uuid};
 
-use super::{Loader, add, command, matching, word};
+use super::{Loader, add, command, matching, usage, word};
 use crate::SoulBasics;
 use crate::game::{accounts, locations, teleport};
 use crate::logic::journal::Table;
 use crate::logic::ledger;
 use crate::logic::places::{self, Place};
-use crate::messages::{fail, reply};
+use crate::messages::{self, Arg, fail, link, reply};
 use crate::storage::Failed;
 
 const DEFAULT: &str = "home";
@@ -43,14 +43,19 @@ pub fn register(load: &mut Loader) -> Result<()> {
         command(name, "home").executes(list)
     })?;
     add(load, &["delhome", "remhome", "rmhome"], |name| {
-        command(name, "delhome").then(word("name").suggests(suggest).executes(delete))
+        command(name, "delhome")
+            .executes(usage("delhome"))
+            .then(word("name").suggests(suggest).executes(delete))
     })?;
     add(load, &["renamehome"], |name| {
-        command(name, "renamehome").then(
-            word("name")
-                .suggests(suggest)
-                .then(word("new").executes(rename)),
-        )
+        command(name, "renamehome")
+            .executes(usage("renamehome"))
+            .then(
+                word("name")
+                    .suggests(suggest)
+                    .executes(usage("renamehome"))
+                    .then(word("new").executes(rename)),
+            )
     })
 }
 
@@ -166,7 +171,13 @@ fn list(this: &SoulBasics, _: &Ctx<'_>, inv: &Invocation<'_>) -> Result<i32> {
         most => most.to_string(),
     };
     let count = homes.len().to_string();
-    reply(inv, "home.list", &[&count, &most, &homes.join(", ")]);
+    let homes = homes.iter().map(|h| link(h, format!("/home {h}")));
+    let args = vec![
+        Arg::value(count),
+        Arg::value(most),
+        Arg::list(homes.collect()),
+    ];
+    messages::post(Some(player), "home.list", args);
     Ok(1)
 }
 

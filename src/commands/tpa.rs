@@ -4,17 +4,18 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use soulshale_plugin::{
-    ArgType, ClickEvent, Command, Component, Ctx, Invocation, Owner, Player, Result, Uuid,
-    scheduler,
+    ArgType, Command, Ctx, Invocation, Owner, Result, TextColor, Uuid, scheduler,
 };
 
-use super::{Loader, add, command};
+use super::{Loader, add, command, usage};
 use crate::SoulBasics;
 use crate::core::lock;
 use crate::game::teleport::{self, Target};
 use crate::game::{accounts, locations};
 use crate::logic::requests::{Kind, Request};
-use crate::messages::{self, fail, reply, send};
+use crate::logic::timing;
+use crate::messages::{self, Arg, fail, reply, send};
+use crate::sounds::{self, Sound};
 
 const OFF: &str = "tptoggle/";
 
@@ -25,10 +26,12 @@ fn target(name: &str) -> super::Node {
 pub fn register(load: &mut Loader) -> Result<()> {
     add(load, &["tpa", "call", "tpask"], |name| {
         command(name, "tpa")
+            .executes(usage("tpa"))
             .then(target("player").executes(|this, ctx, inv| ask(this, ctx, inv, Kind::ToTarget)))
     })?;
     add(load, &["tpahere"], |name| {
         command(name, "tpahere")
+            .executes(usage("tpahere"))
             .then(target("player").executes(|this, ctx, inv| ask(this, ctx, inv, Kind::Here)))
     })?;
     add(load, &["tpaccept", "tpyes"], |name| {
@@ -55,10 +58,6 @@ fn named(inv: &Invocation<'_>) -> Option<Uuid> {
     inv.players("player").first().copied()
 }
 
-fn button(key: &str, line: String) -> Component {
-    messages::component::<&str>(key, &[]).click(ClickEvent::RunCommand(line))
-}
-
 fn ask(this: &SoulBasics, _: &Ctx<'_>, inv: &Invocation<'_>, kind: Kind) -> Result<i32> {
     let from = inv.player()?.uuid();
     let Some(to) = named(inv) else {
@@ -73,18 +72,38 @@ fn ask(this: &SoulBasics, _: &Ctx<'_>, inv: &Invocation<'_>, kind: Kind) -> Resu
         return fail(inv, "error.tpa-off", &[&name]);
     }
     lock(&this.core.requests).add(from.to_u128(), to.to_u128(), kind, Instant::now());
-    reply(inv, "tpa.sent", &[&name]);
     let sender = accounts::name(&this.core, from);
+    announce(this, from, to, &sender, &name, kind);
+    Ok(1)
+}
+
+/// Tells both sides about a new request, with the buttons to answer or to take it back.
+fn announce(this: &SoulBasics, from: Uuid, to: Uuid, sender: &str, name: &str, kind: Kind) {
+    let cancel = messages::button(
+        "tpa.cancel-button",
+        TextColor::GRAY,
+        format!("/tpacancel {name}"),
+    );
+    let args = vec![Arg::value(name), Arg::styled(cancel, "")];
+    messages::post(Some(from), "tpa.sent", args);
     let key = match kind {
         Kind::ToTarget => "tpa.asks",
         Kind::Here => "tpa.asks-here",
     };
-    send(to, key, &[sender.as_str()]);
-    let buttons = button("tpa.accept-button", format!("/tpaccept {sender}"))
-        .append(Component::text(" "))
-        .append(button("tpa.deny-button", format!("/tpdeny {sender}")));
-    Player::new(to).send(buttons)?;
-    Ok(1)
+    send(to, key, &[sender]);
+    let accept = format!("/tpaccept {sender}");
+    let deny = format!("/tpdeny {sender}");
+    let lifetime = timing::duration(this.core.settings.request_lifetime);
+    let expires = messages::line("tpa.expires", vec![Arg::value(lifetime)]);
+    messages::buttons(
+        to,
+        vec![
+            messages::button("tpa.accept-button", TextColor::GREEN, accept),
+            messages::button("tpa.deny-button", TextColor::RED, deny),
+            expires,
+        ],
+    );
+    sounds::play(to, Sound::Request);
 }
 
 fn take(this: &SoulBasics, inv: &Invocation<'_>, to: Uuid) -> Option<Request> {

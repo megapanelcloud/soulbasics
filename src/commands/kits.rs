@@ -3,19 +3,21 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use soulshale_plugin::abi::block_state;
 use soulshale_plugin::{
-    Ctx, DataHolder, Invocation, ItemStack, Key, Player, Result, Sender, SuggestRequest, Uuid,
-    item_type, services,
+    Component, Ctx, DataHolder, Invocation, ItemStack, Key, Player, Result, Sender, SuggestRequest,
+    TextColor, Uuid, item_type, services,
 };
 
-use super::{Loader, add, command, matching, word};
+use super::{Loader, add, command, matching, usage, word};
 use crate::SoulBasics;
 use crate::logic::journal::Table;
 use crate::logic::kits::{self, Item, Kit};
 use crate::logic::ledger;
 use crate::logic::places;
 use crate::logic::timing::{self, Kit as State};
-use crate::messages::{fail, reply};
+use crate::messages::{self, Arg, fail, link, player_of, reply};
+use crate::sounds::{self, Sound};
 
 /// Kits of `/createkit` and `/delkit`; an empty one hides the kit of the file.
 pub const STORED: &str = "kit/";
@@ -47,7 +49,11 @@ pub fn register(load: &mut Loader) -> Result<()> {
     add(
         load,
         &["showkit", "kitshow", "kitpreview", "preview"],
-        |name| command(name, "kit").then(word("name").suggests(suggest_any).executes(show)),
+        |name| {
+            command(name, "kit")
+                .executes(usage("showkit"))
+                .then(word("name").suggests(suggest_any).executes(show))
+        },
     )
 }
 
@@ -118,7 +124,9 @@ fn list(this: &SoulBasics, _: &Ctx<'_>, inv: &Invocation<'_>) -> Result<i32> {
     if kits.is_empty() {
         return fail(inv, "error.no-kits", &[]);
     }
-    reply(inv, "kit.list", &[&kits.join(", ")]);
+    let kits = kits.iter().map(|k| link(k, format!("/kit {k}")));
+    let args = vec![Arg::list(kits.collect())];
+    messages::post(player_of(inv), "kit.list", args);
     Ok(1)
 }
 
@@ -198,6 +206,7 @@ fn take(this: &SoulBasics, ctx: &Ctx<'_>, inv: &Invocation<'_>) -> Result<i32> {
         ctx.player(uuid).give(stack)?;
     }
     reply(inv, "kit.given", &[&name]);
+    sounds::play(uuid, Sound::Gain);
     if let Some(message) = &kit.message {
         let message =
             services::resolve_placeholders(Some(uuid), message).unwrap_or_else(|_| message.clone());
@@ -206,17 +215,54 @@ fn take(this: &SoulBasics, ctx: &Ctx<'_>, inv: &Invocation<'_>) -> Result<i32> {
     Ok(1)
 }
 
+/// `stone_sword` as `Stone Sword`.
+fn readable(id: &str) -> String {
+    let words = id.split('_').map(|word| {
+        let mut letters = word.chars();
+        match letters.next() {
+            Some(first) => first.to_uppercase().chain(letters).collect(),
+            None => String::new(),
+        }
+    });
+    words.collect::<Vec<_>>().join(" ")
+}
+
+/// `3 × Bread`, the item's name in the reader's language.
+fn entry(stack: &ItemStack) -> Result<Arg> {
+    let key = stack.kind()?;
+    let id = key.name()?;
+    let id = id.strip_prefix("minecraft:").unwrap_or(&id);
+    let block = item_type(key)?.block_state != block_state::NONE;
+    let kind = if block { "block" } else { "item" };
+    let english = readable(id);
+    // Some items place a block and still have an item's name; the English one then stands in.
+    let name = Component::translatable(format!("{kind}.minecraft.{id}"))
+        .fallback(english.clone())
+        .color(TextColor::WHITE);
+    let count = stack.count()?.to_string();
+    let shown = messages::line(
+        "kit.item",
+        vec![Arg::value(count.clone()), Arg::styled(name, "")],
+    );
+    Ok(Arg::styled(shown, format!("{count} × {english}")))
+}
+
 fn show(this: &SoulBasics, _: &Ctx<'_>, inv: &Invocation<'_>) -> Result<i32> {
     let typed = inv.string("name").unwrap_or_default();
     let Some(kit) = places::name(typed).and_then(|n| find(this, &n)) else {
         return fail(inv, "error.no-kit", &[typed]);
     };
-    let mut lines = Vec::new();
-    for stack in stacks(&kit)? {
-        let id = stack.kind()?.name()?;
-        let short = id.strip_prefix("minecraft:").unwrap_or(&id);
-        lines.push(format!("{} {short}", stack.count()?));
-    }
-    reply(inv, "kit.show", &[typed, &lines.join(", ")]);
+    let entries: Result<Vec<Arg>> = stacks(&kit)?.iter().map(entry).collect();
+    let args = vec![Arg::value(typed), Arg::list(entries?)];
+    messages::post(player_of(inv), "kit.show", args);
     Ok(1)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn item_ids_read_as_names() {
+        assert_eq!(super::readable("stone_sword"), "Stone Sword");
+        assert_eq!(super::readable("bread"), "Bread");
+    }
 }
