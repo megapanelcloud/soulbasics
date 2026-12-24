@@ -28,6 +28,10 @@ struct State {
     unsaved: bool,
     /// One of those moves does not wait for the stock.
     at_once: bool,
+    /// A write for money already taken has not been seen on disk yet.
+    unchecked: bool,
+    /// A task that looks for it there is on its way.
+    checking: bool,
 }
 
 /// What a task does now.
@@ -85,14 +89,32 @@ impl Pace {
         step(state, now)
     }
 
-    /// A write failed, so its money is still unsaved, and no longer waits for the stock.
-    /// Whether a task has to be started that tries again; one already waiting for the stock
-    /// does that too.
-    pub fn failed(&mut self, player: u128) -> bool {
+    /// A write failed: its money is still unsaved and the next look writes it.
+    pub fn failed(&mut self, player: u128) {
         let state = self.0.entry(player).or_default();
         state.unsaved = true;
         state.at_once = true;
-        !std::mem::replace(&mut state.delayed, true)
+        state.unchecked = true;
+    }
+
+    /// Whether a task has to be started that looks later whether a write for money already
+    /// taken reached the disk.
+    pub fn wants_check(&mut self, player: u128) -> bool {
+        self.0
+            .get_mut(&player)
+            .is_some_and(|state| state.unchecked && !std::mem::replace(&mut state.checking, true))
+    }
+
+    /// That task runs. Data that is not on disk is written again.
+    pub fn checked(&mut self, player: u128, on_disk: bool, now: Instant) -> Step {
+        let state = self.0.entry(player).or_default();
+        state.checking = false;
+        if !on_disk {
+            state.unsaved = true;
+            state.at_once = true;
+        }
+        state.unchecked = state.unsaved;
+        step(state, now)
     }
 
     /// Forgets a player who left or joined; whether a write was still to come.
@@ -131,6 +153,7 @@ fn step(state: &mut State, now: Instant) -> Step {
         state.used += 1;
         state.since.get_or_insert(now);
     }
+    state.unchecked |= state.at_once;
     state.unsaved = false;
     state.at_once = false;
     Step::Save
@@ -243,15 +266,25 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_write_is_tried_again() {
+    fn money_taken_is_written_until_it_is_on_disk() {
         let (mut pace, now) = (Pace::default(), Instant::now());
         pace.moved(1, true);
         assert_eq!(pace.next_tick(1, now), Step::Save);
-        assert!(pace.failed(1));
-        // One task for the retry, however many writes fail until it runs.
-        assert!(!pace.failed(1));
-        assert_eq!(pace.pause_over(1, now + REFILL), Step::Save);
-        assert!(pace.failed(1));
+        assert!(pace.wants_check(1));
+        assert!(!pace.wants_check(1));
+        assert_eq!(pace.checked(1, false, now), Step::Save);
+        assert!(pace.wants_check(1));
+        assert_eq!(pace.checked(1, true, now), Step::Nothing);
+        assert!(!pace.wants_check(1));
+        // A write that failed outright comes again, whatever the disk holds.
+        pace.failed(1);
+        assert!(pace.wants_check(1));
+        assert_eq!(pace.checked(1, true, now), Step::Save);
+        // Money given is open until it is seen in the file, which is looked at elsewhere.
+        pay(&mut pace, now);
+        pace.forget(1);
+        assert_eq!(pay(&mut pace, now), Step::Save);
+        assert!(!pace.wants_check(1));
     }
 
     #[test]

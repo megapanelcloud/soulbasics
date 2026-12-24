@@ -4,14 +4,14 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use soulshale_plugin::{Ctx, Owner, Player, Result, Uuid, raw, scheduler};
+use soulshale_plugin::{Ctx, OfflinePlayer, Owner, Player, Result, Uuid, raw, scheduler};
 
 use crate::core::{Core, lock};
 use crate::game::credits;
 use crate::logic::saves::Step;
 
-/// How long after a failed write the next try comes, in ticks.
-const RETRY: u64 = 20;
+/// How long after a write for money already taken its file is looked for, in ticks.
+const CHECK: u64 = 20;
 
 /// Another plugin moved this player's money, most likely for items. The number goes on the
 /// player at once, so that whatever is saved from then on carries it with the inventory. The
@@ -60,33 +60,35 @@ fn run(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid, step: Step) -> Result<()> 
         Step::Save => {
             let written = marked.and_then(|()| write(core, ctx, player));
             if written.is_err() {
-                retry(core, player);
+                lock(&core.pace).failed(player.to_u128());
             }
-            return written;
+            return written.and(check_later(core, player));
         }
-        Step::Wait(ticks) => later(core, player, ticks)?,
+        Step::Wait(ticks) => {
+            let shared = Arc::clone(core);
+            scheduler::run_on(Owner::of_entity(player), ticks, move |ctx| {
+                let step = lock(&shared.pace).pause_over(player.to_u128(), Instant::now());
+                run(&shared, ctx, player, step)
+            })?;
+        }
         Step::Nothing => {}
     }
     marked
 }
 
-/// Looks again in `ticks` at what is still to write.
-fn later(core: &Arc<Core>, player: Uuid, ticks: u64) -> Result<()> {
+/// Money already taken is protected by nothing but the write. The server may accept one and
+/// fail to finish it, so the data is looked for on disk and written again until it is there.
+fn check_later(core: &Arc<Core>, player: Uuid) -> Result<()> {
+    if !lock(&core.pace).wants_check(player.to_u128()) {
+        return Ok(());
+    }
     let shared = Arc::clone(core);
-    scheduler::run_on(Owner::of_entity(player), ticks, move |ctx| {
-        let step = lock(&shared.pace).pause_over(player.to_u128(), Instant::now());
+    scheduler::run_on(Owner::of_entity(player), CHECK, move |ctx| {
+        let on_disk = OfflinePlayer::of(player).data_on_disk().unwrap_or(false);
+        let step = lock(&shared.pace).checked(player.to_u128(), on_disk, Instant::now());
         run(&shared, ctx, player, step)
     })?;
     Ok(())
-}
-
-/// Money already taken is protected by nothing but the write, so a failed one comes again.
-fn retry(core: &Arc<Core>, player: Uuid) {
-    if lock(&core.pace).failed(player.to_u128())
-        && let Err(e) = later(core, player, RETRY)
-    {
-        soulshale_plugin::warn!("a failed save is not tried again: {e}");
-    }
 }
 
 fn write(core: &Core, ctx: &Ctx<'_>, player: Uuid) -> Result<()> {

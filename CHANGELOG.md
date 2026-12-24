@@ -18,8 +18,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- A save that fails after money was taken, as by a purchase, is tried again after a second.
-  Before, a crash soon after could cost the buyer both the price and the goods.
+- A save after money was taken, as by a purchase, that fails or does not reach the disk is made
+  again after a second. Before, a crash in the following seconds could cost the buyer both the
+  price and the goods.
 - `/tpaccept` during the teleport cooldown no longer uses up the request.
 - A player who joins while `/deletedata` runs gets an account.
 - `/deletedata` no longer says the data could not be saved when it was deleted and only the
