@@ -35,9 +35,6 @@ SoulBasics is an independent rebuild. It is not made or endorsed by the Essentia
 
 ![A teleport request with accept and deny buttons](docs/images/teleport-request.png)
 
-The pictures show the plugin on a Soulshale server, taken with
-[minecraft-web-client](https://github.com/zardoy/minecraft-web-client), not with the official game.
-
 ## Install
 
 1. Put `soulbasics-<version>.soul` from the releases into the server's `plugins/` folder.
