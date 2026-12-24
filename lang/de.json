@@ -45,6 +45,7 @@
   "soulbasics.error.pay-self": "Du kannst dir selbst nichts zahlen.",
   "soulbasics.error.pay-off": "%s nimmt keine Zahlungen an.",
   "soulbasics.error.funds": "Du hast nicht genug Geld.",
+  "soulbasics.error.pending": "Geld aus einem Verkauf wird noch gespeichert. Versuche es gleich noch einmal.",
   "soulbasics.error.funds-of": "%s hat nicht genug Geld.",
   "soulbasics.error.limit": "Der Kontostand von %s läge über der Grenze.",
   "soulbasics.error.save": "Das konnte nicht gespeichert werden. Sag einem Admin Bescheid.",

@@ -55,12 +55,31 @@ Accounts, homes, warps, spawn, switches and kits of `/createkit` are in
 - Damaged lines are reported in the log, and a copy of the old file is kept as
   `data.damaged-<time>.log`. A file that cannot be read stops the plugin instead of starting with
   empty accounts.
-- When another plugin changes a balance (a shop selling or buying), SoulBasics saves that player's
-  data file one tick later. Money taken is written at once, before the bought items are saved.
-  Money given counts at once but is written one tick after the player file, so the sold items are
-  gone from disk first. A server killed within that fraction of a second can lose a purchase or a
-  sale's money, rather than leave both the items and the money.
-- Limits of the above: Soulshale does not tell a plugin when a player file is on disk, so
-  SoulBasics waits one tick, which was enough in tests but is not guaranteed on an overloaded
-  server. A second money change on the same account within that instant (such as an immediate
-  purchase) also writes the sale's money early.
+
+### Money from a sale
+
+What another plugin gives an online player, such as a shop paying for sold items, is first
+*open*. SoulBasics puts a number on the player, saves the player's data and reads it back. Once
+the saved data holds that number, it also holds the inventory without the sold items, and the
+money is *covered*.
+
+- Open money shows in `/balance` and `/baltop` at once. It cannot be paid to others or spent
+  until it is covered, usually within a fraction of a second. `/pay` says that the money is still
+  being saved; a shop sees too little money.
+- A server killed before that is sorted out at the next start: with the number in the saved data
+  the money is paid out, without it the sale is undone, as the items are still in the inventory.
+  The log names the player and the sum.
+- If a player's data cannot be read, the money stays open and the log says why.
+- `/eco set` and `/eco reset` replace open money too; `/eco take` takes covered money first.
+
+What this does not cover:
+
+- A sale can lose its money: when a world save falls between the sale and the next tick and the
+  server is then killed, the saved inventory is without the items and without the number.
+- A purchase is written at once, before the bought items are saved. A kill within a fraction of a
+  second can lose its price.
+- Money given to a player who is offline is written at once.
+- The protection is about items taken from the seller's own inventory, or from a shop's sell
+  screen, by a plugin that takes them before it pays.
+- Restoring player files or worlds from a backup without `data.log` of the same moment is not
+  covered.

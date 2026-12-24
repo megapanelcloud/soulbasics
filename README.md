@@ -19,8 +19,10 @@ SoulBasics is an independent rebuild. It is not made or endorsed by the Essentia
 ## Features
 
 - **Money** that survives a killed server: payments are written before the player is told about
-  them and are never half done. A kill within a fraction of a second of a shop deal can lose that
-  deal ([details](docs/CONFIGURATION.md#data)). Amounts are whole cents.
+  them and are never half done. Money from a shop sale can be spent once the player's saved data
+  shows the sale, so a kill does not leave both the items and the money. A kill within a fraction
+  of a second of a shop deal can still lose it ([details](docs/CONFIGURATION.md#data)). Amounts
+  are whole cents.
 - **Economy service**: shops and other plugins use the same accounts through Soulshale's standard
   economy, for example [SoulShop](https://github.com/megapanelcloud/soulshop).
 - **Homes, warps, spawn** across all worlds, with a safe landing place instead of lava, walls or
@@ -111,6 +113,10 @@ The order of the richest is worked out in the background, so these two may be a 
 SoulBasics provides Soulshale's economy service (`soulshale_plugin::services::Economy`) with one
 currency (the empty name), two decimals and `transfer` in one step. Amounts given are rounded down
 to cents, amounts taken up.
+
+Take the items before you `deposit`. For an online player the money is open until their data is
+saved ([details](docs/CONFIGURATION.md#money-from-a-sale)): `balance` includes it, while
+`withdraw` and `transfer` answer `InsufficientFunds` when only open money would cover the amount.
 
 ## Differences from EssentialsX
 

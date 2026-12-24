@@ -28,7 +28,7 @@ with examples.
 | `src/logic/` | Rules without SDK calls, unit-tested; knows none of the other parts |
 | `src/commands/` | One file per feature |
 | `src/events.rs` | Joining, leaving, dying, damage |
-| `src/game/` | What commands, events and providers share: players, places, teleports, the richest |
+| `src/game/` | What commands, events and providers share: players, places, teleports, open money, the richest |
 | `src/economy.rs` | Soulshale's economy service |
 | `src/placeholders.rs` | The placeholder API |
 | `src/storage.rs` | The only module that loads and saves |

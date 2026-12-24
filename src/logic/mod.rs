@@ -1,5 +1,6 @@
 //! Rules without calls into the server.
 
+pub mod credits;
 pub mod journal;
 pub mod kits;
 pub mod ledger;

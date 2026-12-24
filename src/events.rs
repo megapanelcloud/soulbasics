@@ -4,7 +4,7 @@ use soulshale_plugin::{Concurrent, Event, Load, Player, Result, event};
 
 use crate::SoulBasics;
 use crate::core::lock;
-use crate::game::{accounts, locations, teleport};
+use crate::game::{accounts, credits, locations, teleport};
 
 pub fn register(load: &mut Load<SoulBasics, Concurrent>) -> Result<()> {
     load.on::<event::PlayerJoin>().handle(|this, _, e| {
@@ -15,12 +15,15 @@ pub fn register(load: &mut Load<SoulBasics, Concurrent>) -> Result<()> {
         }
         Ok(())
     })?;
-    load.on::<event::PlayerLeave>().handle(|this, _, e| {
+    load.on::<event::PlayerLeave>().handle(|this, ctx, e| {
         let player = e.player();
         lock(&this.core.requests).forget(player.to_u128());
-        // A save still waiting for this player will not run; leaving saves the data file.
+        // A save still waiting for this player will not run. The server saves a leaving
+        // player after this, with the number of the open credits.
         lock(&this.core.saves).remove(&player.to_u128());
-        accounts::settle(&this.core, player, u64::MAX);
+        if let Err(e) = credits::mark(&this.core, ctx, player) {
+            soulshale_plugin::warn!("the open money of a leaving player is not marked: {e}");
+        }
         teleport::forget(&this.core, player);
         Ok(())
     })?;

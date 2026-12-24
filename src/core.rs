@@ -23,6 +23,8 @@ pub struct Core {
     pub teleports: Mutex<Teleports>,
     /// Players whose data file waits to be saved after another plugin moved their money.
     pub saves: Mutex<HashSet<u128>>,
+    /// Accounts with open credits and for how many rounds they have been.
+    pub waiting: Mutex<BTreeMap<String, u32>>,
     pub top: Mutex<Top>,
 }
 
@@ -42,6 +44,7 @@ impl Core {
             requests: Mutex::new(requests),
             teleports: Mutex::default(),
             saves: Mutex::default(),
+            waiting: Mutex::default(),
             top: Mutex::default(),
         }
     }

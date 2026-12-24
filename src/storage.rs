@@ -4,11 +4,7 @@
 //! A change is written with one `write` before it counts, so a killed server process loses
 //! nothing that a player was told about. `fsync`, for a crash of the whole machine, runs in
 //! the background.
-//!
-//! Money another plugin gives for items is the exception: it counts at once but is written
-//! only after the player's data file, so a kill never leaves the items beside the money.
 
-use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -36,19 +32,6 @@ struct Inner {
     shortest: u64,
     /// The lines written while the file is being rewritten.
     tail: Option<String>,
-    /// Keys changed by `update_later` that the file does not have yet.
-    pending: BTreeMap<String, Pending>,
-    /// The number of the newest change by `update_later`.
-    number: u64,
-    /// The last write failed.
-    failing: bool,
-}
-
-struct Pending {
-    /// What the file says.
-    written: Option<String>,
-    /// The values since, each with the number of its change.
-    later: Vec<(u64, Option<String>)>,
 }
 
 impl Inner {
@@ -61,31 +44,14 @@ impl Inner {
         if let Err(e) = self.file.write_all(line.as_bytes()) {
             // Take back what was written of the line, or at least end it before the next.
             self.torn = self.file.set_len(self.length).is_err();
-            self.failing = true;
             return Err(e);
         }
         self.torn = false;
-        self.failing = false;
         self.length += line.len() as u64;
         if let Some(tail) = &mut self.tail {
             tail.push_str(line.trim_start_matches('\n'));
         }
         Ok(())
-    }
-
-    /// The shortest file, without what still waits.
-    fn snapshot(&self) -> String {
-        if self.pending.is_empty() {
-            return journal::snapshot(&self.table);
-        }
-        let mut table = self.table.clone();
-        let written: Vec<Change> = self
-            .pending
-            .iter()
-            .map(|(key, pending)| (key.clone(), pending.written.clone()))
-            .collect();
-        journal::apply(&mut table, &written);
-        journal::snapshot(&table)
     }
 }
 
@@ -127,6 +93,16 @@ fn sync_dir(dir: &Path) {
 
 pub fn read_text(path: &Path) -> io::Result<String> {
     fs::read_to_string(path)
+}
+
+/// Tells this server process from an earlier one: its id and, on Linux, when it started.
+pub fn process() -> String {
+    let stat = fs::read_to_string("/proc/self/stat").unwrap_or_default();
+    // The 22nd field; the 2nd is a name in brackets that may hold spaces.
+    let started = stat
+        .rsplit_once(')')
+        .and_then(|(_, rest)| rest.split_whitespace().nth(19));
+    format!("{}/{}", std::process::id(), started.unwrap_or_default())
 }
 
 /// Writes `content` unless the file exists.
@@ -173,9 +149,6 @@ impl Store {
                 torn: false,
                 shortest: length,
                 tail: None,
-                pending: BTreeMap::new(),
-                number: 0,
-                failing: false,
             }),
             path,
             sync_pending: AtomicBool::new(false),
@@ -206,84 +179,14 @@ impl Store {
             return Ok(value);
         }
         inner.append(&changes).map_err(Failed::Write)?;
-        for (key, _) in &changes {
-            inner.pending.remove(key);
-        }
         journal::apply(&mut inner.table, &changes);
-        self.written(inner);
-        Ok(value)
-    }
-
-    /// As `update`, but the line is written by `flush`. While writing fails, it is written at
-    /// once, so that the caller learns of it.
-    pub fn update_later<T, E>(
-        self: &Arc<Self>,
-        f: impl FnOnce(&Table) -> Result<(Vec<Change>, T), E>,
-    ) -> Result<T, Failed<E>> {
-        let mut guard = self.lock();
-        if guard.failing {
-            drop(guard);
-            return self.update(f);
-        }
-        let inner = &mut *guard;
-        let (changes, value) = f(&inner.table).map_err(Failed::Refused)?;
-        for (key, new) in &changes {
-            inner.number += 1;
-            let written = inner.table.get(key).cloned();
-            let pending = inner.pending.entry(key.clone()).or_insert(Pending {
-                written,
-                later: Vec::new(),
-            });
-            pending.later.push((inner.number, new.clone()));
-        }
-        journal::apply(&mut inner.table, &changes);
-        Ok(value)
-    }
-
-    /// The number of the newest change by `update_later`.
-    pub fn mark(&self) -> u64 {
-        self.lock().number
-    }
-
-    /// Writes what `update_later` had made of `key` by the change number `mark`.
-    pub fn flush(self: &Arc<Self>, key: &str, mark: u64) {
-        let mut inner = self.lock();
-        let value = inner.pending.get(key).and_then(|pending| {
-            let reached = pending.later.iter().rev().find(|(n, _)| *n <= mark);
-            reached.map(|(_, value)| value.clone())
-        });
-        let Some(value) = value else {
-            return;
-        };
-        if let Err(e) = inner.append(&[(key.to_owned(), value.clone())]) {
-            soulshale_plugin::error!("{} cannot be written: {e}", self.path.display());
-            return;
-        }
-        if let Some(pending) = inner.pending.get_mut(key) {
-            pending.written = value;
-            pending.later.retain(|(n, _)| *n > mark);
-            if pending.later.is_empty() {
-                inner.pending.remove(key);
-            }
-        }
-        self.written(inner);
-    }
-
-    /// Writes everything that waits.
-    pub fn flush_all(self: &Arc<Self>) {
-        let keys: Vec<String> = self.lock().pending.keys().cloned().collect();
-        for key in keys {
-            self.flush(&key, u64::MAX);
-        }
-    }
-
-    fn written(self: &Arc<Self>, inner: MutexGuard<'_, Inner>) {
         let grown = bloated(inner.length, inner.shortest);
         drop(inner);
         self.request_sync();
         if grown {
             self.request_rewrite();
         }
+        Ok(value)
     }
 
     fn request_rewrite(self: &Arc<Self>) {
@@ -338,7 +241,7 @@ impl Store {
         let snapshot = {
             let mut inner = self.lock();
             inner.tail = Some(String::new());
-            inner.snapshot()
+            journal::snapshot(&inner.table)
         };
         let written = self.swap(&snapshot, meanwhile);
         self.lock().tail = None;
@@ -346,6 +249,9 @@ impl Store {
         if let Some(dir) = self.path.parent() {
             sync_dir(dir);
         }
+        // Lines added during the rewrite came after its `fsync`, and one that was running
+        // meanwhile went to the old file.
+        self.sync();
         Ok(())
     }
 
@@ -461,53 +367,5 @@ mod tests {
         assert!(bloated(REWRITE_FROM, 0));
         assert!(!bloated(REWRITE_FROM, REWRITE_FROM / 2));
         assert!(bloated(REWRITE_FROM * GROWTH, REWRITE_FROM));
-    }
-
-    type Changes = Result<(Vec<Change>, ()), ()>;
-
-    fn give(changes: &[(&str, &str)]) -> Changes {
-        let owned = changes
-            .iter()
-            .map(|(key, value)| ((*key).to_owned(), Some((*value).to_owned())));
-        Ok((owned.collect(), ()))
-    }
-
-    fn file(dir: &Path) -> Table {
-        journal::replay(&fs::read_to_string(dir.join(DATA_FILE)).unwrap()).table
-    }
-
-    #[test]
-    fn a_later_change_waits_for_its_own_flush_even_through_a_rewrite() {
-        let dir = folder("later");
-        let (store, _) = Store::open(&dir).unwrap();
-        set(&store, "a", "1");
-        store.update_later(|_| give(&[("a", "5")])).unwrap();
-        let first = store.mark();
-        store.update_later(|_| give(&[("b", "7")])).unwrap();
-        store.update_later(|_| give(&[("a", "9")])).unwrap();
-        assert_eq!(value(&store, "a").as_deref(), Some("9"));
-        // What a server killed now would find.
-        store.compact().unwrap();
-        assert_eq!(file(&dir)["a"], "1");
-        assert!(!file(&dir).contains_key("b"));
-        store.flush("a", first);
-        assert_eq!(file(&dir)["a"], "5");
-        assert!(!file(&dir).contains_key("b"));
-        store.flush_all();
-        assert_eq!(file(&dir)["a"], "9");
-        assert_eq!(file(&dir)["b"], "7");
-        fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn a_change_on_top_of_a_later_one_ends_the_wait() {
-        let dir = folder("ontop");
-        let (store, _) = Store::open(&dir).unwrap();
-        store.update_later(|_| give(&[("a", "40")])).unwrap();
-        set(&store, "a", "30");
-        assert_eq!(file(&dir)["a"], "30");
-        store.flush_all();
-        assert_eq!(file(&dir)["a"], "30");
-        fs::remove_dir_all(dir).unwrap();
     }
 }

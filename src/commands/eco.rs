@@ -62,12 +62,12 @@ fn run(
     let id = accounts::id(player);
     let max = core.settings.max_balance;
     let done = core.store.update(|t| {
-        let written = match change {
-            Change::Give => ledger::deposit(t, &id, cents, max),
-            Change::Take => ledger::withdraw(t, &id, cents),
-            Change::Set => ledger::set(t, &id, cents, max),
-        }?;
-        Ok((vec![written], ()))
+        let changes = match change {
+            Change::Give => vec![ledger::deposit(t, &id, cents, max)?],
+            Change::Take => ledger::take(t, &id, cents)?,
+            Change::Set => ledger::set(t, &id, cents, max)?,
+        };
+        Ok((changes, ()))
     });
     match done {
         Ok(()) => {}

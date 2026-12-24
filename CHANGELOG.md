@@ -2,13 +2,31 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.3] - 2026-12-24
+
+### Fixed
+
+- A server killed after a shop sale could still come back with the sold items and the money: when
+  the money was spent or paid to someone at once, and when the player's data was not on disk a
+  tick after the save.
+- Money from a sale was paid out even when saving the player failed, and after a write error it
+  was not written again on its own.
+- A power failure right after `data.log` was shortened could lose the newest changes.
+- The comment on `[teleport] invulnerability` in `config.toml` described the old behaviour.
+
+### Changed
+
+- Money another plugin gives an online player cannot be spent or paid to others until the
+  player's saved data shows the sale, usually a fraction of a second. A restart before that
+  undoes the sale. Older versions ignore open money, so do not go back to them.
+
 ## [0.1.2] - 2026-12-24
 
 ### Fixed
 
 - A server killed right after a shop sale could come back with the sold items in the inventory and
   the money on the account. Money given by another plugin is now written only after the player's
-  data file.
+  data file. This closed most of that window, not all of it (see 0.1.3).
 
 ## [0.1.1] - 2026-12-24
 

@@ -19,7 +19,8 @@ baltop-size = 10
 warmup = 0
 # Seconds between two teleports of a player.
 cooldown = 0
-# Seconds without damage after a teleport.
+# Seconds after arriving in which the player and other players cannot hurt each other; the
+# world and mobs still can.
 invulnerability = 4
 # Look for a safe place instead of putting a player into lava, walls or the void.
 safety = true

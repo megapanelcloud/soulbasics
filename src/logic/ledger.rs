@@ -1,6 +1,10 @@
 //! Accounts. Every function checks first and returns the changes to write; nothing changes
 //! when it refuses, and both sides of a transfer are in one change set.
+//!
+//! A balance is the covered money under the account's key plus its open credits
+//! ([`credits`]). Only covered money is taken for a purchase or a payment.
 
+use super::credits;
 use super::journal::{Change, Table};
 use super::money::Cents;
 
@@ -15,15 +19,20 @@ pub enum Refused {
     Limit,
     /// A negative amount.
     Invalid,
+    /// Enough on the account, but part of it is still open.
+    Pending,
 }
 
-/// The key of an account's balance.
-pub fn key(id: &str) -> String {
+fn key(id: &str) -> String {
     format!("{MONEY}{id}")
 }
 
-pub fn balance(table: &Table, id: &str) -> Option<Cents> {
+pub fn covered(table: &Table, id: &str) -> Option<Cents> {
     table.get(&key(id))?.parse().ok()
+}
+
+pub fn balance(table: &Table, id: &str) -> Option<Cents> {
+    Some(covered(table, id)?.saturating_add(credits::total(table, id)))
 }
 
 fn existing(table: &Table, id: &str) -> Result<Cents, Refused> {
@@ -56,29 +65,60 @@ pub fn open(table: &Table, id: &str, name: Option<&str>, starting: Cents) -> Vec
     changes
 }
 
+/// Adds to the covered money, without any rule.
+pub fn add(table: &Table, id: &str, amount: Cents) -> Change {
+    write(id, covered(table, id).unwrap_or(0).saturating_add(amount))
+}
+
 pub fn deposit(table: &Table, id: &str, amount: Cents, max: Cents) -> Result<Change, Refused> {
     if amount < 0 {
         return Err(Refused::Invalid);
     }
-    let after = existing(table, id)?
+    existing(table, id)?
         .checked_add(amount)
         .filter(|&after| after <= max)
         .ok_or(Refused::Limit)?;
-    Ok(write(id, after))
+    Ok(add(table, id, amount))
 }
 
+/// Takes covered money.
 pub fn withdraw(table: &Table, id: &str, amount: Cents) -> Result<Change, Refused> {
     if amount < 0 {
         return Err(Refused::Invalid);
     }
-    let has = existing(table, id)?;
-    if has < amount {
+    let total = existing(table, id)?;
+    let covered = covered(table, id).unwrap_or(0);
+    if total < amount {
         return Err(Refused::Insufficient);
     }
-    Ok(write(id, has - amount))
+    if covered < amount {
+        return Err(Refused::Pending);
+    }
+    Ok(write(id, covered - amount))
 }
 
-/// Moves money; paying oneself changes nothing and needs the money all the same.
+/// Takes money as an administrator does: covered money first, then the newest open credits.
+pub fn take(table: &Table, id: &str, amount: Cents) -> Result<Vec<Change>, Refused> {
+    if amount < 0 {
+        return Err(Refused::Invalid);
+    }
+    if existing(table, id)? < amount {
+        return Err(Refused::Insufficient);
+    }
+    let covered = covered(table, id).unwrap_or(0);
+    let mut left = amount - amount.min(covered);
+    let mut changes = vec![write(id, covered - amount.min(covered))];
+    for (number, cents) in credits::of(table, id).into_iter().rev() {
+        if left == 0 {
+            break;
+        }
+        changes.push(credits::change(id, number, cents - left.min(cents)));
+        left -= left.min(cents);
+    }
+    Ok(changes)
+}
+
+/// Moves covered money; paying oneself changes nothing and needs the money all the same.
 pub fn transfer(
     table: &Table,
     from: &str,
@@ -93,7 +133,8 @@ pub fn transfer(
     Ok(vec![take, deposit(table, to, amount, max)?])
 }
 
-pub fn set(table: &Table, id: &str, amount: Cents, max: Cents) -> Result<Change, Refused> {
+/// Replaces the whole balance, open credits included.
+pub fn set(table: &Table, id: &str, amount: Cents, max: Cents) -> Result<Vec<Change>, Refused> {
     existing(table, id)?;
     if amount < 0 {
         return Err(Refused::Invalid);
@@ -101,7 +142,10 @@ pub fn set(table: &Table, id: &str, amount: Cents, max: Cents) -> Result<Change,
     if amount > max {
         return Err(Refused::Limit);
     }
-    Ok(write(id, amount))
+    let mut changes = vec![write(id, amount)];
+    let open = credits::of(table, id).into_iter();
+    changes.extend(open.map(|(number, _)| credits::change(id, number, 0)));
+    Ok(changes)
 }
 
 pub fn name<'a>(table: &'a Table, id: &str) -> Option<&'a str> {
@@ -132,12 +176,14 @@ pub fn range<'a>(table: &'a Table, prefix: &'a str) -> impl Iterator<Item = (&'a
 
 /// Every account by name, or by the start of its id when the name is not known.
 pub fn balances(table: &Table) -> Vec<(String, Cents)> {
+    let open = credits::totals(table);
     range(table, MONEY)
         .filter_map(|(id, cents)| {
             let short = id.get(..8).unwrap_or(id);
+            let covered: Cents = cents.parse().ok()?;
             Some((
                 name(table, id).unwrap_or(short).to_owned(),
-                cents.parse().ok()?,
+                covered.saturating_add(open.get(id).copied().unwrap_or(0)),
             ))
         })
         .collect()
@@ -216,6 +262,25 @@ mod tests {
         assert_eq!(set(&table, "a", -1, MAX), Err(Refused::Invalid));
         assert_eq!(set(&table, "x", 1, MAX), Err(Refused::NoAccount));
         assert!(set(&table, "a", MAX, MAX).is_ok());
+    }
+
+    #[test]
+    fn set_and_take_reach_open_credits() {
+        let mut table = accounts();
+        for now in [1, 2] {
+            let changes = credits::give(&table, "a", 300, MAX, now).unwrap();
+            apply(&mut table, &changes);
+        }
+        assert_eq!(total(&table), 1600);
+        let taken = take(&table, "a", 1400).unwrap();
+        apply(&mut table, &taken);
+        assert_eq!(credits::of(&table, "a"), [(1, 200)]);
+        assert_eq!(covered(&table, "a"), Some(0));
+        assert_eq!(take(&table, "a", 201), Err(Refused::Insufficient));
+        let changes = set(&table, "a", 50, MAX).unwrap();
+        apply(&mut table, &changes);
+        assert_eq!(balance(&table, "a"), Some(50));
+        assert!(credits::of(&table, "a").is_empty());
     }
 
     #[test]

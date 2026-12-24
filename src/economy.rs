@@ -4,10 +4,11 @@
 use std::sync::Arc;
 
 use soulshale_plugin::services::{EconomyProvider, Outcome, Refusal};
-use soulshale_plugin::{Error, ErrorCode, Result, Uuid};
+use soulshale_plugin::{Error, ErrorCode, Player, Result, Uuid};
 
 use crate::core::Core;
-use crate::game::accounts;
+use crate::game::{self, accounts};
+use crate::logic::credits;
 use crate::logic::ledger::{self, Refused};
 use crate::logic::money::{self, Cents, Round};
 use crate::storage::Failed;
@@ -17,7 +18,8 @@ pub struct Economy(pub Arc<Core>);
 fn refusal(why: Refused) -> Refusal {
     match why {
         Refused::NoAccount => Refusal::NoAccount,
-        Refused::Insufficient => Refusal::InsufficientFunds,
+        // Open money cannot pay yet; to the other plugin that is too little for now.
+        Refused::Insufficient | Refused::Pending => Refusal::InsufficientFunds,
         Refused::Limit => Refusal::Limit,
         Refused::Invalid => Refusal::InvalidAmount,
     }
@@ -99,10 +101,17 @@ impl EconomyProvider for Economy {
             return Ok(Outcome::refused(Refusal::InvalidAmount, None));
         };
         let max = self.0.settings.max_balance;
-        // Given money is written after the player's data file, see `save_soon`.
-        let done = self.0.store.update_later(|t| {
-            let change = ledger::deposit(t, &accounts::id(account), cents, max)?;
-            Ok((vec![change], ()))
+        let id = accounts::id(account);
+        // What an online player is given for may still be in the saved inventory, so the
+        // money is open until the player's file shows otherwise. See `logic::credits`.
+        let online = Player::new(account).name().is_ok();
+        let done = self.0.store.update(|t| {
+            let changes = if online {
+                credits::give(t, &id, cents, max, game::credits::now())?
+            } else {
+                vec![ledger::deposit(t, &id, cents, max)?]
+            };
+            Ok((changes, ()))
         });
         if done.is_ok() {
             accounts::save_soon(&self.0, account);
@@ -115,7 +124,6 @@ impl EconomyProvider for Economy {
         let Some(cents) = money::from_f64(amount, Round::Up) else {
             return Ok(Outcome::refused(Refusal::InvalidAmount, None));
         };
-        // Taken money is written at once, before the items it pays for are saved.
         let done = self.0.store.update(|t| {
             let change = ledger::withdraw(t, &accounts::id(account), cents)?;
             Ok((vec![change], ()))

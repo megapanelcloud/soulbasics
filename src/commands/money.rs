@@ -110,6 +110,7 @@ fn pay(this: &SoulBasics, _: &Ctx<'_>, inv: &Invocation<'_>) -> Result<i32> {
         }
         Err(Failed::Refused(None)) => fail(inv, "error.pay-off", &[&name]),
         Err(Failed::Refused(Some(Refused::Insufficient))) => fail(inv, "error.funds", &[]),
+        Err(Failed::Refused(Some(Refused::Pending))) => fail(inv, "error.pending", &[]),
         Err(Failed::Refused(Some(Refused::Limit))) => fail(inv, "error.limit", &[&name]),
         Err(Failed::Refused(Some(_))) => fail(inv, "error.no-account", &[]),
         Err(Failed::Write(e)) => {

@@ -55,6 +55,10 @@ fn start() -> Result<Core> {
             damaged.first().copied().unwrap_or_default()
         );
     }
+    // Before anything is given: what is open now is from before this server process.
+    store
+        .update(|t| Ok::<_, ()>((logic::credits::started(t, &storage::process()), ())))
+        .map_err(|e| failed(storage::DATA_FILE, format!("{e:?}")))?;
     Ok(Core::new(settings, store, kits))
 }
 
@@ -80,8 +84,11 @@ impl ConcurrentPlugin for SoulBasics {
         Ok(SoulBasics { core })
     }
 
-    /// Players already online after a development reload get their accounts.
+    /// Decides the open credits, and gives players already online after a development reload
+    /// their accounts.
     fn enable(&self, _ctx: &Ctx<'_>) -> Result<()> {
+        game::credits::reconcile(&self.core);
+        game::credits::watch(&self.core)?;
         for player in Player::online()? {
             let name = player.name()?;
             if let Err(e) = game::accounts::open(&self.core, player.uuid(), Some(&name)) {
@@ -93,8 +100,14 @@ impl ConcurrentPlugin for SoulBasics {
         Ok(())
     }
 
-    fn disable(&self, _ctx: &Ctx<'_>) -> Result<()> {
-        self.core.store.flush_all();
+    fn disable(&self, ctx: &Ctx<'_>) -> Result<()> {
+        // The server saves its players after this, so a number put on them now is saved too.
+        for player in Player::online()? {
+            if let Err(e) = game::credits::mark(&self.core, ctx, player.uuid()) {
+                soulshale_plugin::warn!("open money is paid out without a mark: {e}");
+                game::credits::pay_out(&self.core, player.uuid());
+            }
+        }
         self.core
             .store
             .compact()

@@ -45,6 +45,7 @@
   "soulbasics.error.pay-self": "You cannot pay yourself.",
   "soulbasics.error.pay-off": "%s does not accept payments.",
   "soulbasics.error.funds": "You do not have enough money.",
+  "soulbasics.error.pending": "Money from a sale is still being saved. Try again in a moment.",
   "soulbasics.error.funds-of": "%s does not have enough money.",
   "soulbasics.error.limit": "The balance of %s would be above the limit.",
   "soulbasics.error.save": "That could not be saved. Tell an administrator.",

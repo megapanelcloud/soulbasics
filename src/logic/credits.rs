@@ -1,0 +1,266 @@
+//! Money that counts but may not be passed on yet. What another plugin gives an online player
+//! is "open" under a number until the player's saved data shows that number: that save also
+//! shows the items the money was given for as gone.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use super::journal::{Change, Table};
+use super::ledger::{self, Refused};
+use super::money::Cents;
+
+const OPEN: &str = "open/";
+/// The last number given out.
+const LAST: &str = "credit-number";
+/// The server process that wrote the data last.
+const PROCESS: &str = "process";
+/// Credits up to this number are from before the server last started.
+const BEFORE_START: &str = "credits-before-start";
+
+/// Zero-padded, so that the keys of an account are in the order of their numbers.
+fn key(id: &str, number: u64) -> String {
+    format!("{OPEN}{id}/{number:020}")
+}
+
+/// Writes what is left of a credit; nothing left removes it.
+pub fn change(id: &str, number: u64, cents: Cents) -> Change {
+    (key(id, number), (cents > 0).then(|| cents.to_string()))
+}
+
+/// The open credits of an account, oldest first: number and amount.
+pub fn of(table: &Table, id: &str) -> Vec<(u64, Cents)> {
+    ledger::range(table, &format!("{OPEN}{id}/"))
+        .filter_map(|(number, cents)| Some((number.parse().ok()?, cents.parse().ok()?)))
+        .collect()
+}
+
+pub fn total(table: &Table, id: &str) -> Cents {
+    of(table, id)
+        .iter()
+        .fold(0, |sum: Cents, (_, cents)| sum.saturating_add(*cents))
+}
+
+/// The open sum of every account that has one.
+pub fn totals(table: &Table) -> BTreeMap<&str, Cents> {
+    let mut totals = BTreeMap::new();
+    for (rest, cents) in ledger::range(table, OPEN) {
+        if let (Some((id, _)), Ok(cents)) = (rest.split_once('/'), cents.parse::<Cents>()) {
+            let sum: &mut Cents = totals.entry(id).or_default();
+            *sum = sum.saturating_add(cents);
+        }
+    }
+    totals
+}
+
+/// The accounts with open credits.
+pub fn accounts(table: &Table) -> BTreeSet<String> {
+    totals(table).into_keys().map(str::to_owned).collect()
+}
+
+fn stored(table: &Table, key: &str) -> u64 {
+    table.get(key).and_then(|v| v.parse().ok()).unwrap_or(0)
+}
+
+/// Adds an open credit. The number is at least `now` (milliseconds since 1970), so that it
+/// stays above the numbers on the players even when the data file is lost.
+pub fn give(
+    table: &Table,
+    id: &str,
+    amount: Cents,
+    max: Cents,
+    now: u64,
+) -> Result<Vec<Change>, Refused> {
+    // The same rules as for money given at once.
+    ledger::deposit(table, id, amount, max)?;
+    if amount == 0 {
+        return Ok(Vec::new());
+    }
+    let number = now.max(stored(table, LAST).saturating_add(1));
+    Ok(vec![
+        change(id, number, amount),
+        (LAST.to_owned(), Some(number.to_string())),
+    ])
+}
+
+/// Remembers which server process runs. In a new one, the credits open now are from before
+/// the restart; a reload of the plugin changes nothing.
+pub fn started(table: &Table, process: &str) -> Vec<Change> {
+    if table.get(PROCESS).map(String::as_str) == Some(process) {
+        return Vec::new();
+    }
+    vec![
+        (PROCESS.to_owned(), Some(process.to_owned())),
+        (
+            BEFORE_START.to_owned(),
+            Some(stored(table, LAST).to_string()),
+        ),
+    ]
+}
+
+/// The number to put on the player before saving them: the newest open credit. `None` without
+/// one, and while a credit from before the start is undecided, as a newer number on the player
+/// would confirm it too.
+pub fn markable(table: &Table, id: &str) -> Option<u64> {
+    let before = stored(table, BEFORE_START);
+    let open = of(table, id);
+    let (oldest, newest) = (open.first()?.0, open.last()?.0);
+    (oldest > before).then_some(newest)
+}
+
+/// What a player's saved data decides.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Settled {
+    pub changes: Vec<Change>,
+    /// Money of sales the saved data does not know: the player has the items again.
+    pub undone: Cents,
+}
+
+/// Decides the open credits of an account by the number its saved data holds (0 for none).
+/// Credits up to it are paid out. Those above it from before the start are dropped, the
+/// others wait for the next save.
+pub fn settle(table: &Table, id: &str, saved: u64) -> Settled {
+    let before = stored(table, BEFORE_START);
+    let mut settled = Settled::default();
+    let mut paid: Cents = 0;
+    for (number, cents) in of(table, id) {
+        if number <= saved {
+            paid = paid.saturating_add(cents);
+        } else if number <= before {
+            settled.undone = settled.undone.saturating_add(cents);
+        } else {
+            continue;
+        }
+        settled.changes.push(change(id, number, 0));
+    }
+    if paid > 0 {
+        settled.changes.push(ledger::add(table, id, paid));
+    }
+    settled
+}
+
+/// When to look at an account that has been open for `rounds` rounds of two ticks, and when
+/// to save its player again: often at first, then every second, and a new save every five.
+pub fn due(rounds: u32) -> (bool, bool) {
+    let look = rounds < 20 || rounds.is_multiple_of(10);
+    let save = rounds > 0 && rounds.is_multiple_of(50);
+    (look, save)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::logic::journal::apply;
+
+    const MAX: Cents = 10_000;
+
+    fn run(table: &mut Table, changes: Vec<Change>) {
+        apply(table, &changes);
+    }
+
+    fn accounts_with(money: Cents) -> Table {
+        let mut table = Table::new();
+        let opened = ledger::open(&table, "a", Some("Ann"), money);
+        run(&mut table, opened);
+        let opened = ledger::open(&table, "b", Some("Ben"), 0);
+        run(&mut table, opened);
+        table
+    }
+
+    fn sell(table: &mut Table, id: &str, amount: Cents, now: u64) {
+        let changes = give(table, id, amount, MAX, now).unwrap();
+        run(table, changes);
+    }
+
+    #[test]
+    fn a_gift_counts_but_cannot_be_passed_on() {
+        let mut table = accounts_with(100);
+        sell(&mut table, "a", 500, 1000);
+        assert_eq!(ledger::balance(&table, "a"), Some(600));
+        assert_eq!(ledger::covered(&table, "a"), Some(100));
+        assert_eq!(
+            ledger::transfer(&table, "a", "b", 101, MAX),
+            Err(Refused::Pending)
+        );
+        assert_eq!(ledger::withdraw(&table, "a", 101), Err(Refused::Pending));
+        assert_eq!(
+            ledger::withdraw(&table, "a", 601),
+            Err(Refused::Insufficient)
+        );
+        let paid = ledger::transfer(&table, "a", "b", 100, MAX).unwrap();
+        run(&mut table, paid);
+        assert_eq!(ledger::balance(&table, "a"), Some(500));
+        assert_eq!(ledger::covered(&table, "a"), Some(0));
+    }
+
+    #[test]
+    fn numbers_grow_and_follow_the_clock() {
+        let mut table = accounts_with(0);
+        sell(&mut table, "a", 1, 1000);
+        sell(&mut table, "a", 2, 1000);
+        sell(&mut table, "b", 3, 5000);
+        // A clock set back does not give a number twice.
+        sell(&mut table, "a", 4, 10);
+        assert_eq!(of(&table, "a"), [(1000, 1), (1001, 2), (5001, 4)]);
+        assert_eq!(markable(&table, "a"), Some(5001));
+        assert_eq!(markable(&table, "b"), Some(5000));
+        assert_eq!(accounts(&table), BTreeSet::from(["a".into(), "b".into()]));
+    }
+
+    #[test]
+    fn saved_data_pays_out_up_to_its_number() {
+        let mut table = accounts_with(100);
+        sell(&mut table, "a", 10, 1000);
+        sell(&mut table, "a", 20, 2000);
+        assert_eq!(settle(&table, "a", 999), Settled::default());
+        let settled = settle(&table, "a", 1000);
+        assert_eq!(settled.undone, 0);
+        run(&mut table, settled.changes);
+        assert_eq!(ledger::covered(&table, "a"), Some(110));
+        assert_eq!(ledger::balance(&table, "a"), Some(130));
+        let settled = settle(&table, "a", 2000);
+        run(&mut table, settled.changes);
+        assert_eq!(ledger::covered(&table, "a"), Some(130));
+        assert!(of(&table, "a").is_empty());
+    }
+
+    #[test]
+    fn after_a_restart_an_unsaved_sale_is_undone() {
+        let mut table = accounts_with(100);
+        let changes = started(&table, "first");
+        run(&mut table, changes);
+        sell(&mut table, "a", 10, 1000);
+        sell(&mut table, "a", 20, 2000);
+        // A reload keeps both waiting.
+        assert!(started(&table, "first").is_empty());
+        assert_eq!(settle(&table, "a", 0), Settled::default());
+        let changes = started(&table, "second");
+        run(&mut table, changes);
+        // A newer number on the player would confirm the old ones.
+        sell(&mut table, "a", 40, 3000);
+        assert_eq!(markable(&table, "a"), None);
+        let settled = settle(&table, "a", 1000);
+        assert_eq!(settled.undone, 20);
+        run(&mut table, settled.changes);
+        assert_eq!(ledger::covered(&table, "a"), Some(110));
+        assert_eq!(of(&table, "a"), [(3000, 40)]);
+        assert_eq!(markable(&table, "a"), Some(3000));
+    }
+
+    #[test]
+    fn a_gift_keeps_the_limit_and_needs_an_account() {
+        let mut table = accounts_with(MAX - 10);
+        sell(&mut table, "a", 10, 1);
+        assert_eq!(give(&table, "a", 1, MAX, 2), Err(Refused::Limit));
+        assert_eq!(give(&table, "x", 1, MAX, 2), Err(Refused::NoAccount));
+        assert_eq!(give(&table, "b", -1, MAX, 2), Err(Refused::Invalid));
+        assert_eq!(give(&table, "b", 0, MAX, 2), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn waiting_accounts_are_looked_at_less_often() {
+        assert_eq!(due(0), (true, false));
+        assert_eq!(due(19), (true, false));
+        assert_eq!(due(21), (false, false));
+        assert_eq!(due(30), (true, false));
+        assert_eq!(due(50), (true, true));
+    }
+}
