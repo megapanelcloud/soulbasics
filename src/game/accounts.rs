@@ -3,7 +3,9 @@
 use soulshale_plugin::{OfflinePlayer, Player, Uuid};
 
 use crate::core::Core;
-use crate::logic::ledger::{self, Refused};
+use crate::logic::ledger::{self, Admin, Refused};
+use crate::logic::money::Cents;
+use crate::messages::send;
 use crate::storage::Failed;
 
 /// How a player is named in the data file.
@@ -50,4 +52,42 @@ pub fn open(core: &Core, player: Uuid, name: Option<&str>) -> Result<(), Failed<
         let starting = core.settings.starting_balance;
         Ok((ledger::open(t, &id(player), name, starting), ()))
     })
+}
+
+/// A balance before and after a change.
+pub struct Balances {
+    pub before: Cents,
+    pub after: Cents,
+}
+
+/// Gives, takes or sets money as `/eco` does: creates the account if there is none and changes
+/// it in one write. [`tell_changed`] then tells the player.
+pub fn administer(
+    core: &Core,
+    player: Uuid,
+    name: &str,
+    what: Admin,
+    cents: Cents,
+) -> Result<Balances, Failed<Refused>> {
+    open(core, player, Some(name))?;
+    let id = id(player);
+    let max = core.settings.max_balance;
+    let done = core.store.update(|t| {
+        let before = ledger::balance(t, &id).ok_or(Refused::NoAccount)?;
+        let changes = ledger::administer(t, &id, what, cents, max)?;
+        Ok((changes, before))
+    });
+    let before = done?;
+    let after = core
+        .store
+        .read(|t| ledger::balance(t, &id))
+        .unwrap_or_default();
+    Ok(Balances { before, after })
+}
+
+/// Tells an online player what an administrator left them with.
+pub fn tell_changed(core: &Core, player: Uuid, balance: Cents) {
+    if Player::new(player).name().is_ok() {
+        send(player, "eco.changed", &[core.money(balance)]);
+    }
 }

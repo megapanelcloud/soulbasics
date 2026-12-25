@@ -34,6 +34,7 @@ SoulBasics is an independent rebuild. It is not made or endorsed by the Essentia
   and buttons, a few short sounds that can be turned off.
 - English and German, chosen by each player's client; every text can be replaced. Placeholders
   for other plugins.
+- **Functions for AI agents** with [SoulMCP](https://github.com/hthoene/SoulMCP).
 
 ![Homes, warps and kits in chat](docs/images/homes-warps-kits.png)
 
@@ -45,7 +46,7 @@ SoulBasics is an independent rebuild. It is not made or endorsed by the Essentia
 2. Restart the server. `plugins/soulbasics/` gets `config.toml` and `kits.toml`.
 
 The release package is built for Linux x86_64. It needs Soulshale `v0.1.0-beta.39+mc26.4.1` or
-newer and was tested with that release. Do not run it together with another economy or home
+newer and was tested with that release; the library needs glibc 2.28 or newer. Do not run it together with another economy or home
 plugin that uses the same commands.
 
 ## Commands
@@ -113,6 +114,26 @@ that resolves Soulshale's placeholders:
 
 The order of the richest is worked out in the background, so these two may be a little behind;
 `/baltop` shows an order at most 5 seconds old.
+
+## AI agents
+
+With [SoulMCP](https://github.com/hthoene/SoulMCP) installed, an AI agent can use these
+functions of SoulBasics, within the rights its key has. Without it nothing changes.
+
+| Function | Does | Class |
+|---|---|---|
+| `warps` | Lists the warps and the spawn set with `/setspawn` | read |
+| `warp.set` | Creates or moves a warp | change |
+| `warp.delete` | Deletes a warp | danger |
+| `spawn.set` | Moves the spawn | change |
+| `homes` | Lists a player's homes | read, private |
+| `home.delete` | Deletes a player's home | danger |
+| `balance` | A player's balance | read, private |
+| `balances` | The richest accounts and the sum of all money | read, private |
+| `money.give`, `money.take`, `money.set` | Changes a balance, as `/eco` | danger |
+
+By default SoulMCP asks a person before a `danger` function runs.
+[Rights, answers and the log](docs/CONFIGURATION.md#functions-for-ai-agents).
 
 ## For plugin developers
 

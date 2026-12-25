@@ -6,12 +6,9 @@ use super::{Loader, add, command, matching, usage, word};
 use crate::SoulBasics;
 use crate::game::{locations, teleport};
 use crate::logic::ledger;
-use crate::logic::places::{self, Place};
+use crate::logic::places::{self, Place, SPAWN, WARP};
 use crate::messages::{self, Arg, fail, link, player_of, reply};
 use crate::storage::Failed;
-
-const WARP: &str = "warp/";
-const SPAWN: &str = "spawn";
 
 pub fn register(load: &mut Loader) -> Result<()> {
     add(load, &["warp"], |name| {

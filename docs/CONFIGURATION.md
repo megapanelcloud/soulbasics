@@ -110,8 +110,10 @@ player data is saved again; the server still logs each failed try itself.
   Soulshale, which saves a leaving player with auto saving off (`/save-off`) too. Money stays
   open only if both writes fail; then it waits for their next join, and a server killed before
   that undoes the sale.
-- If a player's saved data cannot be read, the money stays open and the log says why. A player
-  without saved data is reported once per start.
+- If a player's saved data cannot be read, the money stays open and the log says why. The server
+  logs every failed read, so SoulBasics tries 1, 2, 4 and so on seconds apart, at most 30. After a
+  repair it can take that long until the money can be spent. A player without saved data is
+  reported once per start.
 - `/eco set` and `/eco reset` replace open money too; `/eco take` takes covered money first.
 
 What this does not cover:
@@ -159,3 +161,39 @@ What SoulBasics cannot remove:
   newest sale (`soulbasics:credit`). Delete that file and its backup, `<uuid>.dat_old`, to remove
   them along with the inventory.
 - Backups, `data.damaged-<time>.log` copies and server logs may still name the player.
+
+## Functions for AI agents
+
+SoulBasics offers functions as `soulbasics:tools` (version 1.2 of
+[SoulKit's agreement](https://github.com/hthoene/SoulKit/blob/main/docs/tools.md)).
+[SoulMCP](https://github.com/hthoene/SoulMCP) passes them to AI agents under names such as
+`soulbasics_warp_set`. SoulBasics does not need it: without a reader nothing happens.
+
+| Function | Takes | Answers |
+|---|---|---|
+| `warps` | `from`, `limit` | `warps` (name and place), `total`, `spawn` |
+| `warp.set` | `name`, `world`, `x`, `y`, `z`, `yaw`, `pitch` | `name`, `place`, `before` |
+| `warp.delete` | `name` | `name`, `place` |
+| `spawn.set` | `world`, `x`, `y`, `z`, `yaw`, `pitch` | `place`, `before` |
+| `homes` | `player`, `from`, `limit` | `player`, `uuid`, `homes`, `total` |
+| `home.delete` | `player`, `name` | `player`, `uuid`, `name` |
+| `balance` | `player` | `player`, `uuid`, `balance`, `shown` |
+| `balances` | `from`, `limit` | `accounts`, `total`, `sum` |
+| `money.give`, `money.take`, `money.set` | `player`, `amount` | `player`, `uuid`, `amount` |
+
+- **Rights.** Give a SoulMCP key the functions it may use, for example
+  `/soulmcp key allow helper soulbasics.warps`; a `full` key has all of them. `homes`, `balance`
+  and `balances` are private: SoulMCP also asks for its right `soulmcp.see.private`, which shows
+  more than these (addresses and private messages of players). The functions that change something
+  answer without balances and home places, so they work without that right.
+- **Restricted.** No function is open: a WebAssembly plugin needs the server owner's approval to
+  call one.
+- `player` is a name in full or a UUID. Amounts are texts as typed in `/eco`, never numbers. A
+  list holds at most 100 entries; `from` skips the first ones.
+- Money changes exactly as with `/eco`, and an online player is told. A call that is refused has
+  changed nothing. After a call without an answer, look at the balance before trying again.
+- **Hidden players.** No function says who is online. The private functions find a hidden player
+  by name, as `/balance` does.
+- **Log.** Every change gets one line with the calling plugin and the agent's name. For money and
+  for a deleted home it also holds what was there before.
+- `/deletedata`, kits and teleporting players are not offered.

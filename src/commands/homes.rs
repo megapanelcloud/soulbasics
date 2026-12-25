@@ -14,7 +14,7 @@ use crate::storage::Failed;
 const DEFAULT: &str = "home";
 
 fn prefix(owner: Uuid) -> String {
-    format!("home/{}/", accounts::id(owner))
+    places::homes_of(&accounts::id(owner))
 }
 
 fn names(table: &Table, owner: Uuid) -> Vec<String> {

@@ -2,6 +2,29 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.3.0] - 2026-12-26
+
+### Upgrading
+
+- Replace the `.soul` file and restart the server. Data, config, permissions and kits stay as
+  they are.
+
+### Added
+
+- Functions for AI agents (`soulbasics:tools`), which
+  [SoulMCP](https://github.com/hthoene/SoulMCP) passes on: warps and the spawn, homes, balances,
+  and giving, taking and setting money. Without a reader nothing changes.
+
+### Changed
+
+- The Linux library runs on systems with glibc 2.28 or newer; before, it needed 2.34.
+
+### Fixed
+
+- A sale of a player whose data file cannot be read no longer makes a log line every second.
+  SoulBasics looks at the file 1, 2, 4 and so on seconds apart, at most 30, so after a repair it
+  can take that long until the money can be spent.
+
 ## [0.2.1] - 2026-12-25
 
 ### Upgrading

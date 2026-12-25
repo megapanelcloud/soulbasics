@@ -1,5 +1,25 @@
 //! Saved places: how they are written, what they may be called and how many a player gets.
 
+use super::journal::Table;
+use super::ledger;
+
+/// The key of a warp is this and its name.
+pub const WARP: &str = "warp/";
+/// The key of the place of `/setspawn`.
+pub const SPAWN: &str = "spawn";
+
+/// The keys of a player's homes begin with this; `id` is the player's in the data file.
+pub fn homes_of(id: &str) -> String {
+    format!("home/{id}/")
+}
+
+/// The places below a prefix, by name; one that cannot be read is left out.
+pub fn below(table: &Table, prefix: &str) -> Vec<(String, Place)> {
+    ledger::range(table, prefix)
+        .filter_map(|(name, place)| Some((name.to_owned(), Place::decode(place)?)))
+        .collect()
+}
+
 /// A place in a world; the world by its name, so that it survives a restart.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Place {
@@ -102,6 +122,21 @@ mod tests {
         ] {
             assert_eq!(Place::decode(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn places_below_a_prefix() {
+        let table: Table = [
+            ("warp/shop", "1 2 3 0 0 w"),
+            ("warp/broken", "1 2"),
+            ("warp/arena", "1 2 3 0 0 w"),
+            ("warpx", "1 2 3 0 0 w"),
+        ]
+        .map(|(key, value)| (key.to_owned(), value.to_owned()))
+        .into();
+        let names: Vec<String> = below(&table, WARP).into_iter().map(|p| p.0).collect();
+        assert_eq!(names, ["arena", "shop"]);
+        assert_eq!(homes_of("ab"), "home/ab/");
     }
 
     #[test]

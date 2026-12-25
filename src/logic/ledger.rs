@@ -148,6 +148,28 @@ pub fn set(table: &Table, id: &str, amount: Cents, max: Cents) -> Result<Vec<Cha
     Ok(changes)
 }
 
+/// What an administrator does with a balance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Admin {
+    Give,
+    Take,
+    Set,
+}
+
+pub fn administer(
+    table: &Table,
+    id: &str,
+    what: Admin,
+    cents: Cents,
+    max: Cents,
+) -> Result<Vec<Change>, Refused> {
+    match what {
+        Admin::Give => Ok(vec![deposit(table, id, cents, max)?]),
+        Admin::Take => take(table, id, cents),
+        Admin::Set => set(table, id, cents, max),
+    }
+}
+
 pub fn name<'a>(table: &'a Table, id: &str) -> Option<&'a str> {
     table.get(&format!("{NAME}{id}")).map(String::as_str)
 }

@@ -11,6 +11,7 @@ mod messages;
 mod placeholders;
 mod sounds;
 mod storage;
+mod tools;
 
 use std::sync::Arc;
 
@@ -97,6 +98,7 @@ impl ConcurrentPlugin for SoulBasics {
         events::register(load)?;
         register_economy(ServicePriority::Normal, economy::Economy(Arc::clone(&core)))?;
         placeholders::register(&core)?;
+        tools::register(load)?;
         Ok(SoulBasics { core })
     }
 

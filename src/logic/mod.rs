@@ -15,3 +15,4 @@ pub mod safety;
 pub mod saves;
 pub mod settings;
 pub mod timing;
+pub mod tools;
