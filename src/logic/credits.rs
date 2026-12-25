@@ -162,6 +162,10 @@ pub fn settle(table: &Table, id: &str, saved: u64) -> Settled {
     settled
 }
 
+/// Rounds of the watch, one every two ticks.
+const SECOND: u32 = 10;
+/// The longest between two looks at a file that cannot be read, in rounds.
+const SLOWEST: u32 = 30 * SECOND;
 /// Rounds of two ticks in which an account is looked at every time.
 const QUICK: u32 = 20;
 
@@ -201,6 +205,10 @@ pub struct Waiting {
     eager: u32,
     /// The number and time of the last write asked for because a file was overtaken.
     repaired: Option<(u64, u64)>,
+    /// Rounds between two looks while the file cannot be read; 0 while it can.
+    backoff: u32,
+    /// Rounds left until the next of those looks.
+    pause: u32,
 }
 
 /// What a round does with a waiting account.
@@ -209,17 +217,41 @@ pub struct Due {
     pub rounds: u32,
     pub look: bool,
     pub save: bool,
+    /// Time to say that the money is still open.
+    pub tell: bool,
 }
 
 impl Waiting {
-    /// Often at first and after a write, then every second, and a new save every five.
+    /// Often at first and after a write, then every second, and a new save every five. A file
+    /// that cannot be read is asked for less and less often: the server logs every such try.
     pub fn round(&mut self) -> Due {
         let rounds = self.rounds;
         self.rounds = rounds.wrapping_add(1);
-        let look = rounds < QUICK || rounds.is_multiple_of(10) || self.eager > 0;
+        // After ten seconds, and then once a minute.
+        let tell = rounds % 600 == 100;
+        self.pause = self.pause.saturating_sub(1);
+        let look = match self.backoff {
+            0 => rounds < QUICK || rounds.is_multiple_of(10) || self.eager > 0,
+            _ => self.pause == 0 || tell,
+        };
         self.eager = self.eager.saturating_sub(1);
         let save = rounds > 0 && rounds.is_multiple_of(50);
-        Due { rounds, look, save }
+        Due {
+            rounds,
+            look,
+            save,
+            tell,
+        }
+    }
+
+    /// Whether the file could be read at the last look. After failures in a row the looks are
+    /// 1, 2, 4 and so on seconds apart, at most 30.
+    pub fn looked(&mut self, readable: bool) {
+        self.backoff = match readable {
+            true => 0,
+            false => self.backoff.saturating_mul(2).clamp(SECOND, SLOWEST),
+        };
+        self.pause = self.backoff;
     }
 
     pub fn written(&mut self) {
@@ -393,6 +425,28 @@ mod tests {
         waiting.written();
         assert!((0..QUICK).all(|_| waiting.round().look));
         assert!(!waiting.round().look);
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_is_asked_for_less_often() {
+        let mut waiting = Waiting::default();
+        let mut looks = Vec::new();
+        for round in 0..1500_u32 {
+            if waiting.round().look {
+                looks.push(round);
+                waiting.looked(false);
+            }
+            // Writes make no difference while the file stays unreadable.
+            if round % 50 == 0 {
+                waiting.written();
+            }
+        }
+        assert_eq!(looks[..6], [0, 10, 30, 70, 100, 260]);
+        // Half a minute apart in the end.
+        assert_eq!(looks[looks.len() - 2..], [1000, 1300]);
+        waiting.looked(true);
+        waiting.written();
+        assert!((0..QUICK).all(|_| waiting.round().look));
     }
 
     #[test]

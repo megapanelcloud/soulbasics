@@ -146,13 +146,16 @@ fn round(core: &Arc<Core>) {
     for (id, due) in due {
         if due.look {
             let checked = check(core, &id);
+            if let Some(waiting) = lock(&core.waiting).get_mut(&id) {
+                waiting.looked(!matches!(checked, Err(Undecided::Failed(_))));
+            }
             if let Ok((file, decided)) = &checked {
                 follow(core, &id, *file, *decided);
             }
-            // After ten seconds, and then once a minute; a missing file only once.
+            // A missing file is told once.
             let tell = match checked {
                 Err(Undecided::NoFile) => due.rounds == 100,
-                _ => due.rounds % 600 == 100,
+                _ => due.tell,
             };
             if tell && is_open(core, &id) {
                 warn_open(core, &id, checked.err());
