@@ -128,10 +128,15 @@ fn delete(this: &SoulBasics, ctx: &Ctx<'_>, inv: &Invocation<'_>) -> Result<i32>
     let core = Arc::clone(&this.core);
     let to = player_of(inv);
     let deleted = name.clone();
-    let task = scheduler::run_async(move || match core.store.compact() {
+    let mark = ids::format(key);
+    let rewrite = move || {
+        core.store.compact()?;
+        core.store.kept.forget(&mark)
+    };
+    let task = scheduler::run_async(move || match rewrite() {
         Ok(()) => tell(to, "data.deleted", &[&name]),
         Err(e) => {
-            soulshale_plugin::error!("the data file cannot be rewritten: {e}");
+            soulshale_plugin::error!("the data files cannot be rewritten: {e}");
             tell(to, "error.data-rewrite", &[&name]);
         }
     });

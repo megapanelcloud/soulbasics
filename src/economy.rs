@@ -11,7 +11,7 @@ use crate::game::{self, accounts, saves};
 use crate::logic::credits::{self, Presence};
 use crate::logic::ledger::{self, Refused};
 use crate::logic::money::{self, Cents, Round};
-use crate::storage::Failed;
+use crate::storage::{self, Failed};
 
 pub struct Economy(pub Arc<Core>);
 
@@ -49,7 +49,9 @@ impl Economy {
             },
             Err(Failed::Refused(why)) => Outcome::refused(refusal(why), balance),
             Err(Failed::Write(e)) => {
-                soulshale_plugin::error!("money could not be written: {e}");
+                if !storage::stopped(&e) {
+                    soulshale_plugin::error!("money could not be written: {e}");
+                }
                 Outcome::refused(Refusal::Failed, balance)
             }
         }

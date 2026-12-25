@@ -5,12 +5,12 @@ use std::sync::Arc;
 use soulshale_plugin::calls::{Answer, Data};
 use soulshale_plugin::{Result, data};
 
-use super::{Done, No, Request, count, not_written};
+use super::{Before, Done, No, Request, count, not_written};
 use crate::core::Core;
 use crate::game::{accounts, top};
 use crate::logic::ledger::{self, Admin, Refused};
 use crate::logic::{money, tools};
-use crate::storage::Failed;
+use crate::storage::{self, Failed};
 
 pub(super) fn balance(core: &Core, request: &Request<'_>) -> Done {
     let (player, name) = request.player(core)?;
@@ -31,7 +31,7 @@ pub(super) fn change_money(
     core: &Core,
     request: &Request<'_>,
     what: Admin,
-    before: &mut Option<String>,
+    note: &mut Option<Before>,
 ) -> Done {
     let typed = request.text("amount")?;
     let cents = money::parse(typed.trim())
@@ -47,12 +47,14 @@ pub(super) fn change_money(
         ),
         Failed::Refused(_) => No::Refused("invalid", "That is no amount.".to_owned()),
         Failed::Write(e) => {
-            soulshale_plugin::error!("money could not be written: {e}");
+            if !storage::stopped(&e) {
+                soulshale_plugin::error!("money could not be written: {e}");
+            }
             not_written()
         }
     })?;
     accounts::tell_changed(core, player, done.after);
-    *before = Some(money::plain(done.before));
+    *note = Some(Before::Private(player, money::plain(done.before)));
     Ok(data!({ "player": name, "uuid": player, "amount": money::plain(cents) }))
 }
 
@@ -61,7 +63,7 @@ pub(super) fn balances(core: &Arc<Core>, request: &Request<'_>, answer: Answer) 
     let from = request.data.get("from")?;
     let limit = request.data.get("limit")?;
     top::fresh(core, move |core, board| {
-        let shown = tools::page(board.accounts.len(), from, limit);
+        let shown = tools::page(board.accounts.len(), from, limit, tools::PAGE);
         let accounts: Vec<Data> = board
             .accounts
             .get(shown)

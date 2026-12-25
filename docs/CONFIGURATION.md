@@ -76,6 +76,8 @@ Accounts, homes, warps, spawn, switches and kits of `/createkit` are in
 - Damaged lines are reported in the log, and a copy of the old file is kept as
   `data.damaged-<time>.log`. A file that cannot be read stops the plugin instead of starting with
   empty accounts.
+- Once SoulBasics stops, nothing more is written. A payment another plugin asks for in that moment
+  is refused, so it cannot get lost when the plugin is loaded again (`plugins.development`).
 
 ### Money from a sale
 
@@ -148,7 +150,8 @@ login.
 
 - It removes the balance with any open money, the stored name, homes, the `/back` place, the
   `/tptoggle` and `/paytoggle` switches, and waiting teleport requests and cooldown, and then
-  rewrites `data.log` so that the old lines are gone from it.
+  rewrites `data.log` so that the old lines are gone from it. Their lines in `changes.log` and
+  `changes.old.log` (see [Functions for AI agents](#functions-for-ai-agents)) go too.
 - It is refused while the player is online.
 - Warps, the spawn and kits are server settings and stay, whoever made them.
 - A player who joins again gets a new account with the starting balance. So does `/pay` or `/eco`
@@ -188,12 +191,21 @@ SoulBasics offers functions as `soulbasics:tools` (version 1.2 of
   answer without balances and home places, so they work without that right.
 - **Restricted.** No function is open: a WebAssembly plugin needs the server owner's approval to
   call one.
-- `player` is a name in full or a UUID. Amounts are texts as typed in `/eco`, never numbers. A
-  list holds at most 100 entries; `from` skips the first ones.
+- `player` is a name in full or a UUID. Amounts are texts as typed in `/eco`, never numbers.
+  `balances` holds at most 100 entries, `warps` and `homes` at most 50, as SoulMCP passes on at
+  most 20 kB; `from` skips the first ones. Places are rounded to two decimals, directions to one.
+- `warps` is not private: it lists every warp with its place, also those that need a permission of
+  their own.
+- A call that asks for a preview, or with `_by.player`, `_by.area` or `_by.blocks`, is refused
+  (`no-preview`, `not-heeded`): no function here can keep to them.
 - Money changes exactly as with `/eco`, and an online player is told. A call that is refused has
   changed nothing. After a call without an answer, look at the balance before trying again.
 - **Hidden players.** No function says who is online. The private functions find a hidden player
   by name, as `/balance` does.
-- **Log.** Every change gets one line with the calling plugin and the agent's name. For money and
-  for a deleted home it also holds what was there before.
+- **Log.** Every change gets one line in the server log with the calling plugin, the agent's name
+  and what it asked for; for a warp or the spawn also the old place. Agents with few rights may
+  read that log, so balances and home places stay out of it. The balance before a change of money
+  and the place of a deleted home go into `plugins/soulbasics/changes.log`, one line each with the
+  time (UTC); so does the amount of `money.set`, which is the new balance. At 1 MiB the file
+  becomes `changes.old.log`, which replaces the one before. SoulMCP writes its own log lines.
 - `/deletedata`, kits and teleporting players are not offered.

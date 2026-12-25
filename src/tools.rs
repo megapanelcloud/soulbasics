@@ -8,17 +8,21 @@ mod money;
 mod places;
 
 use std::collections::BTreeMap;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use soulshale_plugin::calls::{Call, Data};
-use soulshale_plugin::{Concurrent, Ctx, Error, ErrorCode, Load, Player, Result, Uuid, data};
+use soulshale_plugin::{
+    Concurrent, Ctx, Error, ErrorCode, Load, OfflinePlayer, Player, Result, Uuid, data,
+};
 
 use crate::SoulBasics;
 use crate::core::Core;
 use crate::game::accounts;
-use crate::logic::ids;
 use crate::logic::ledger::{self, Admin};
 use crate::logic::places::name as stored_name;
 use crate::logic::tools::{self, Class, GUIDE, Id, Input, Kind, TOOLS, Tool};
+use crate::logic::{ids, timing};
+use crate::storage::kept;
 
 /// The version of the agreement followed.
 const VERSION: (u32, u32) = (1, 2);
@@ -99,17 +103,20 @@ impl Request<'_> {
                     core.store
                         .read(|t| ledger::name(t, &accounts::id(player)).map(str::to_owned))
                 };
-                online.or_else(stored).map(|name| (player, name))
+                // The server may know someone SoulBasics has never seen.
+                let known = || OfflinePlayer::of(player).name().ok().flatten();
+                let name = online.or_else(stored).or_else(known);
+                name.map(|name| (player, name))
             }
             None => accounts::find(core, &typed),
         };
         found.ok_or_else(|| No::Refused("not-found", "No player is known by that.".to_owned()))
     }
 
-    /// Which entries of a list of `total` are asked for.
-    fn page(&self, total: usize) -> Result<std::ops::Range<usize>> {
+    /// Which entries of a list of `total` are asked for, at most `most`.
+    fn page(&self, total: usize, most: u32) -> Result<std::ops::Range<usize>> {
         let from = self.data.get("from")?;
-        Ok(tools::page(total, from, self.data.get("limit")?))
+        Ok(tools::page(total, from, self.data.get("limit")?, most))
     }
 }
 
@@ -117,17 +124,26 @@ fn not_written() -> No {
     No::Refused("failed", "It could not be written.".to_owned())
 }
 
+/// What a change replaced, for the owner of the server.
+enum Before {
+    /// Everybody may read it: it goes into the server log.
+    Open(String),
+    /// Somebody's money or home: it goes into the plugin's own file, under the player.
+    Private(Uuid, String),
+}
+
 fn count(n: usize) -> i64 {
     i64::try_from(n).unwrap_or(i64::MAX)
 }
 
-/// `before` takes what a change destroys, for the log: its answer must not tell it.
-fn run(core: &Core, request: &Request<'_>, before: &mut Option<String>) -> Done {
+/// `before` takes what a change replaced: an answer may get lost, and must not tell what is
+/// private.
+fn run(core: &Core, request: &Request<'_>, before: &mut Option<Before>) -> Done {
     match request.tool.id {
         Id::Warps => places::warps(core, request),
-        Id::WarpSet => places::warp_set(core, request),
-        Id::WarpDelete => places::warp_delete(core, request),
-        Id::SpawnSet => places::spawn_set(core, request),
+        Id::WarpSet => places::warp_set(core, request, before),
+        Id::WarpDelete => places::warp_delete(core, request, before),
+        Id::SpawnSet => places::spawn_set(core, request, before),
         Id::Homes => places::homes(core, request),
         Id::HomeDelete => places::home_delete(core, request, before),
         Id::Balance => money::balance(core, request),
@@ -148,11 +164,12 @@ fn caller(call: &Call<'_>) -> String {
     }
 }
 
-/// One line for each change: who made it, with what, and what was there before.
-fn log(call: &Call<'_>, tool: &Tool, before: Option<&str>) {
-    let mut with: Vec<String> = tool
+/// The fields of the request, as `name=value`.
+fn given(call: &Call<'_>, tool: &Tool, keep: impl Fn(&str) -> bool) -> String {
+    let with: Vec<String> = tool
         .input
         .iter()
+        .filter(|input| keep(input.name))
         .filter_map(|input| match call.data().field(input.name)? {
             Data::Text(value) => Some(format!("{}={value}", input.name)),
             Data::Int(value) => Some(format!("{}={value}", input.name)),
@@ -160,8 +177,61 @@ fn log(call: &Call<'_>, tool: &Tool, before: Option<&str>) {
             _ => None,
         })
         .collect();
-    with.extend(before.map(|before| format!("(before: {before})")));
-    soulshale_plugin::info!("{} used {}: {}", caller(call), tool.name, with.join(" "));
+    with.join(" ")
+}
+
+/// Notes a change: who made it and with what in the server log, and a private value that it
+/// replaced in the plugin's own file.
+fn log(core: &Core, call: &Call<'_>, tool: &Tool, before: Option<Before>) {
+    let who = caller(call);
+    let shown = given(call, tool, |name| tools::in_log(tool.id, name));
+    match before {
+        Some(Before::Open(before)) => {
+            soulshale_plugin::info!("{who} used {}: {shown} (before: {before})", tool.name);
+        }
+        Some(Before::Private(player, before)) => {
+            soulshale_plugin::info!("{who} used {}: {shown}", tool.name);
+            let now = SystemTime::now().duration_since(UNIX_EPOCH);
+            let line = format!(
+                "{} {who} {} {} uuid={} (before: {before})",
+                timing::date(now.map_or(0, |d| d.as_secs())),
+                tool.name,
+                given(call, tool, |_| true),
+                ids::format(player.to_u128()),
+            );
+            // The change is made: this must not turn its answer into an error.
+            if let Err(e) = core.store.kept.add(&line) {
+                soulshale_plugin::warn!("{} cannot be written: {e}", kept::FILE);
+            }
+        }
+        None => soulshale_plugin::info!("{who} used {}: {shown}", tool.name),
+    }
+}
+
+/// `_by` can limit what a call may do: to say it beforehand only, or to one player, an area or a
+/// number of blocks. No function here can keep to that, so none does anything then.
+fn unheeded(request: &Data) -> Option<No> {
+    let by = request.field("_by")?;
+    let asks = |name| !matches!(by.field(name), None | Some(Data::Null));
+    if !matches!(
+        by.field("preview"),
+        None | Some(Data::Null | Data::Bool(false))
+    ) {
+        return Some(No::Refused("no-preview", "There is no preview.".to_owned()));
+    }
+    ["player", "area", "blocks"].into_iter().any(asks).then(|| {
+        let why = "This function cannot keep to _by.player, _by.area or _by.blocks.";
+        No::Refused("not-heeded", why.to_owned())
+    })
+}
+
+/// What goes back to the caller.
+fn reply(done: Done) -> Result<Data> {
+    match done {
+        Ok(answer) => Ok(answer),
+        Err(No::Refused(reason, text)) => Ok(data!({ "refused": reason, "text": text })),
+        Err(No::Broken(error)) => Err(error),
+    }
 }
 
 /// Answers a call of a function that changes or reads at once.
@@ -170,26 +240,15 @@ fn answer(core: &Core, tool: &'static Tool, call: &Call<'_>) -> Result<Data> {
         tool,
         data: call.data(),
     };
-    let preview = call
-        .data()
-        .field("_by")
-        .and_then(|by| by.get::<bool>("preview").ok());
-    // Nothing here can say beforehand what it would do, so it must not do it then.
     let mut before = None;
-    let done = match preview {
-        Some(true) => Err(No::Refused("no-preview", "There is no preview.".to_owned())),
-        _ => run(core, &request, &mut before),
+    let done = match unheeded(call.data()) {
+        Some(no) => Err(no),
+        None => run(core, &request, &mut before),
     };
-    match done {
-        Ok(answer) => {
-            if tool.class != Class::Read {
-                log(call, tool, before.as_deref());
-            }
-            Ok(answer)
-        }
-        Err(No::Refused(reason, text)) => Ok(data!({ "refused": reason, "text": text })),
-        Err(No::Broken(error)) => Err(error),
+    if done.is_ok() && tool.class != Class::Read {
+        log(core, call, tool, before);
     }
+    reply(done)
 }
 
 /// The JSON Schema of one input.
@@ -252,7 +311,10 @@ pub fn register(load: &mut Load<SoulBasics, Concurrent>) -> Result<()> {
         offer = match tool.id {
             Id::Balances => offer.restricted_later(tool.name, move |this, _, call, answer| {
                 let data = call.data();
-                money::balances(&this.core, &Request { tool, data }, answer)
+                match unheeded(data) {
+                    Some(no) => answer.send(reply(Err(no))),
+                    None => money::balances(&this.core, &Request { tool, data }, answer),
+                }
             }),
             _ => offer.restricted(tool.name, at_once),
         };
@@ -289,7 +351,25 @@ mod tests {
         assert!(request.number("y").is_err());
         assert!(request.number("z").is_err());
         assert_eq!(request.number("yaw"), Ok(0.0));
-        assert_eq!(request.page(3), Ok(1..3));
+        assert_eq!(request.page(3, 100), Ok(1..3));
+    }
+
+    #[test]
+    fn what_no_function_can_keep_to_is_refused() {
+        let refused = |by: Data| {
+            let request = data!({ "player": "Ann", "_by": by });
+            match unheeded(&request) {
+                Some(No::Refused(reason, _)) => Some(reason),
+                _ => None,
+            }
+        };
+        assert_eq!(refused(data!({ "agent": "a", "confirmed": true })), None);
+        assert_eq!(refused(data!({ "preview": false })), None);
+        assert_eq!(refused(data!({ "preview": true })), Some("no-preview"));
+        assert_eq!(refused(data!({ "preview": "yes" })), Some("no-preview"));
+        assert_eq!(refused(data!({ "player": "Ann" })), Some("not-heeded"));
+        assert_eq!(refused(data!({ "area": data!({}) })), Some("not-heeded"));
+        assert_eq!(refused(data!({ "blocks": 5 })), Some("not-heeded"));
     }
 
     #[test]

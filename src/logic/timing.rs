@@ -22,6 +22,22 @@ pub fn duration(seconds: u64) -> String {
     }
 }
 
+/// Seconds since 1970 as `2026-01-31 23:59:59 UTC`.
+pub fn date(seconds: u64) -> String {
+    // The calendar repeats every 400 years; count from 0000-03-01, so that the leap day is last.
+    let days = seconds / 86_400 + 719_468;
+    let (era, day) = (days / 146_097, days % 146_097);
+    let year = (day - day / 1460 + day / 36_524 - day / 146_096) / 365;
+    let in_year = day - (365 * year + year / 4 - year / 100);
+    let month = (5 * in_year + 2) / 153;
+    let day = in_year - (153 * month + 2) / 5 + 1;
+    let month = if month < 10 { month + 3 } else { month - 9 };
+    let year = era * 400 + year + u64::from(month <= 2);
+    let rest = seconds % 86_400;
+    let (hour, minute, second) = (rest / 3600, rest % 3600 / 60, rest % 60);
+    format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02} UTC")
+}
+
 /// When a kit may be taken again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kit {
@@ -85,6 +101,14 @@ mod tests {
         assert_eq!(duration(65), "1m 5s");
         assert_eq!(duration(3600), "1h");
         assert_eq!(duration(90_061), "1d 1h");
+    }
+
+    #[test]
+    fn dates() {
+        assert_eq!(date(0), "1970-01-01 00:00:00 UTC");
+        assert_eq!(date(951_827_696), "2000-02-29 12:34:56 UTC");
+        assert_eq!(date(1_798_243_199), "2026-12-25 23:59:59 UTC");
+        assert_eq!(date(4_107_542_400), "2100-03-01 00:00:00 UTC");
     }
 
     #[test]

@@ -34,7 +34,7 @@ with examples.
 | `src/economy.rs` | Soulshale's economy service |
 | `src/placeholders.rs` | The placeholder API |
 | `src/tools.rs`, `src/tools/` | The functions for AI agents (`soulbasics:tools`); what each one is stands in `src/logic/tools.rs` |
-| `src/storage.rs` | The only module that loads and saves |
+| `src/storage.rs`, `src/storage/` | The only module that loads and saves |
 | `lang/` | Texts per language; English is always there |
 | `config.toml`, `kits.toml` | Default config and kits |
 

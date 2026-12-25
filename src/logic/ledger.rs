@@ -156,18 +156,33 @@ pub enum Admin {
     Set,
 }
 
+/// What `/eco` writes: opens the account if there is none and changes the balance, in one change
+/// set, so that a refusal changes nothing at all. The balance before, and the changes.
 pub fn administer(
     table: &Table,
     id: &str,
+    name: &str,
     what: Admin,
     cents: Cents,
     max: Cents,
-) -> Result<Vec<Change>, Refused> {
-    match what {
-        Admin::Give => Ok(vec![deposit(table, id, cents, max)?]),
-        Admin::Take => take(table, id, cents),
-        Admin::Set => set(table, id, cents, max),
-    }
+    starting: Cents,
+) -> Result<(Cents, Vec<Change>), Refused> {
+    let mut changes = open(table, id, Some(name), starting);
+    let new;
+    // The rules see the account as it will be once it is open.
+    let seen = if table.contains_key(&key(id)) {
+        table
+    } else {
+        new = Table::from([(key(id), starting.to_string())]);
+        &new
+    };
+    let before = existing(seen, id)?;
+    changes.extend(match what {
+        Admin::Give => vec![deposit(seen, id, cents, max)?],
+        Admin::Take => take(seen, id, cents)?,
+        Admin::Set => set(seen, id, cents, max)?,
+    });
+    Ok((before, changes))
 }
 
 pub fn name<'a>(table: &'a Table, id: &str) -> Option<&'a str> {
@@ -220,6 +235,21 @@ pub fn rank(all: &mut [(String, Cents)]) {
 mod tests {
     use super::*;
     use crate::logic::journal::apply;
+
+    #[test]
+    fn a_refused_administration_opens_no_account() {
+        let table = Table::new();
+        let refused = administer(&table, "a", "Ann", Admin::Take, 600, 10_000, 500);
+        assert_eq!(refused, Err(Refused::Insufficient));
+        for (what, after) in [(Admin::Take, 200), (Admin::Give, 800), (Admin::Set, 300)] {
+            let (before, changes) = administer(&table, "a", "Ann", what, 300, 10_000, 500).unwrap();
+            assert_eq!(before, 500);
+            let mut table = Table::new();
+            apply(&mut table, &changes);
+            assert_eq!(balance(&table, "a"), Some(after), "{what:?}");
+            assert_eq!(name(&table, "a"), Some("Ann"));
+        }
+    }
 
     const MAX: Cents = 10_000;
 

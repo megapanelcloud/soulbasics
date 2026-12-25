@@ -13,7 +13,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Functions for AI agents (`soulbasics:tools`), which
   [SoulMCP](https://github.com/hthoene/SoulMCP) passes on: warps and the spawn, homes, balances,
-  and giving, taking and setting money. Without a reader nothing changes.
+  and giving, taking and setting money. Without a reader nothing changes. What such a change
+  replaced and not everybody may read, a balance or the place of a home, is noted in
+  `plugins/soulbasics/changes.log`, not in the server log.
 
 ### Changed
 
@@ -24,6 +26,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A sale of a player whose data file cannot be read no longer makes a log line every second.
   SoulBasics looks at the file 1, 2, 4 and so on seconds apart, at most 30, so after a repair it
   can take that long until the money can be spent.
+- A payment another plugin made while SoulBasics was reloaded (`plugins.development`) could be
+  confirmed and then lost. It is refused now.
+- A refused `/eco take` no longer creates an account for a player who had none.
 
 ## [0.2.1] - 2026-12-25
 

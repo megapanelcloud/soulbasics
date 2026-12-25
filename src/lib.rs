@@ -129,7 +129,7 @@ impl ConcurrentPlugin for SoulBasics {
         }
         self.core
             .store
-            .compact()
+            .close()
             .map_err(|e| Error::msg(format!("{}: {e}", storage::DATA_FILE)))
     }
 }

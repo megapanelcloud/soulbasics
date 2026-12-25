@@ -122,7 +122,7 @@ functions of SoulBasics, within the rights its key has. Without it nothing chang
 
 | Function | Does | Class |
 |---|---|---|
-| `warps` | Lists the warps and the spawn set with `/setspawn` | read |
+| `warps` | Lists all warps with their places, also those with a permission of their own, and the spawn set with `/setspawn` | read |
 | `warp.set` | Creates or moves a warp | change |
 | `warp.delete` | Deletes a warp | danger |
 | `spawn.set` | Moves the spawn | change |

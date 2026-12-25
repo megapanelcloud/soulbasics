@@ -60,8 +60,8 @@ pub struct Balances {
     pub after: Cents,
 }
 
-/// Gives, takes or sets money as `/eco` does: creates the account if there is none and changes
-/// it in one write. [`tell_changed`] then tells the player.
+/// Gives, takes or sets money as `/eco` does, in one write; the account is opened with it if
+/// there is none, and not when the change is refused. [`tell_changed`] then tells the player.
 pub fn administer(
     core: &Core,
     player: Uuid,
@@ -69,15 +69,13 @@ pub fn administer(
     what: Admin,
     cents: Cents,
 ) -> Result<Balances, Failed<Refused>> {
-    open(core, player, Some(name))?;
     let id = id(player);
     let max = core.settings.max_balance;
-    let done = core.store.update(|t| {
-        let before = ledger::balance(t, &id).ok_or(Refused::NoAccount)?;
-        let changes = ledger::administer(t, &id, what, cents, max)?;
+    let starting = core.settings.starting_balance;
+    let before = core.store.update(|t| {
+        let (before, changes) = ledger::administer(t, &id, name, what, cents, max, starting)?;
         Ok((changes, before))
-    });
-    let before = done?;
+    })?;
     let after = core
         .store
         .read(|t| ledger::balance(t, &id))

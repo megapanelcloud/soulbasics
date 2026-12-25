@@ -1,5 +1,5 @@
 //! The only module that loads and saves. One append-only file holds accounts, homes, warps,
-//! spawn, kits and switches.
+//! spawn, kits and switches; [`kept`] holds what changes replaced.
 //!
 //! A change is written with one `write` before it counts, so a killed server process loses
 //! nothing that a player was told about. `fsync`, for a crash of the whole machine, runs in
@@ -14,6 +14,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use soulshale_plugin::scheduler;
 
 use crate::logic::journal::{self, Change, Table};
+
+pub mod kept;
 
 pub const DATA_FILE: &str = "data.log";
 /// The file is rewritten while running once it has this size and `GROWTH` times what it had
@@ -32,11 +34,16 @@ struct Inner {
     shortest: u64,
     /// The lines written while the file is being rewritten.
     tail: Option<String>,
+    /// Nothing is written any more.
+    closed: bool,
 }
 
 impl Inner {
     /// Writes one change set as one line.
     fn append(&mut self, changes: &[Change]) -> io::Result<()> {
+        if self.closed {
+            return Err(io::Error::other(Stopped));
+        }
         let mut line = journal::encode(changes);
         if self.torn {
             line.insert(0, '\n');
@@ -62,6 +69,25 @@ pub struct Store {
     /// One rewrite at a time.
     rewriting: Mutex<()>,
     rewrite_pending: AtomicBool,
+    pub kept: kept::Kept,
+}
+
+/// Why a change is refused after [`Store::close`].
+#[derive(Debug)]
+struct Stopped;
+
+impl std::fmt::Display for Stopped {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the plugin has stopped")
+    }
+}
+
+impl std::error::Error for Stopped {}
+
+/// Whether a change was refused because the plugin has stopped. The caller learns that it was
+/// not made, so there is nothing to report.
+pub fn stopped(error: &io::Error) -> bool {
+    error.get_ref().is_some_and(|inner| inner.is::<Stopped>())
 }
 
 /// A change that was not made.
@@ -157,11 +183,13 @@ impl Store {
                 torn: false,
                 shortest: length,
                 tail: None,
+                closed: false,
             }),
             path,
             sync_pending: AtomicBool::new(false),
             rewriting: Mutex::new(()),
             rewrite_pending: AtomicBool::new(false),
+            kept: kept::Kept::new(dir),
         };
         Ok((Arc::new(store), replay.damaged))
     }
@@ -235,17 +263,39 @@ impl Store {
         }
     }
 
-    /// Writes the file in its shortest form. Changes go on meanwhile.
+    /// Writes the file in its shortest form. Changes go on meanwhile. Nothing happens once the
+    /// store is closed.
     pub fn compact(&self) -> io::Result<()> {
         self.rewrite(|| {})
     }
 
+    /// The last rewrite, as the plugin stops. From then on nothing is written: the server does
+    /// not wait for calls that still run here, and the build loaded next reads the file and
+    /// puts a new one in its place. What was written to the old one would be lost.
+    pub fn close(&self) -> io::Result<()> {
+        let _one = self.one_rewrite();
+        self.lock().closed = true;
+        self.write_anew(|| {})
+    }
+
+    fn one_rewrite(&self) -> MutexGuard<'_, ()> {
+        self.rewriting
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// `meanwhile` runs while nothing is locked; the tests change something there.
     fn rewrite(&self, meanwhile: impl FnOnce()) -> io::Result<()> {
-        let _one = self
-            .rewriting
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let _one = self.one_rewrite();
+        // A rewrite that was still waiting must not replace the next build's file.
+        if self.lock().closed {
+            return Ok(());
+        }
+        self.write_anew(meanwhile)
+    }
+
+    /// Only for who holds `rewriting`.
+    fn write_anew(&self, meanwhile: impl FnOnce()) -> io::Result<()> {
         let snapshot = {
             let mut inner = self.lock();
             inner.tail = Some(String::new());
@@ -383,6 +433,26 @@ mod tests {
         for (key, is) in [("a", "3"), ("b", "4"), ("c", "5")] {
             assert_eq!(value(&second, key).as_deref(), Some(is));
         }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_closed_store_leaves_the_file_to_the_next_one() {
+        let dir = folder("closed");
+        let (old, _) = Store::open(&dir).unwrap();
+        set(&old, "a", "1");
+        old.close().unwrap();
+        let (next, _) = Store::open(&dir).unwrap();
+        // A call that still runs in the old build, and a rewrite it had asked for.
+        let change = ("a".to_owned(), Some("2".to_owned()));
+        let late = old.update(|_| Ok::<_, ()>((vec![change], ())));
+        assert!(matches!(late, Err(Failed::Write(e)) if stopped(&e)));
+        set(&next, "b", "3");
+        old.compact().unwrap();
+        let (third, _) = Store::open(&dir).unwrap();
+        assert_eq!(value(&third, "a"), Some("1".to_owned()));
+        assert_eq!(value(&third, "b"), Some("3".to_owned()));
+        assert!(!stopped(&io::Error::other("full")));
         fs::remove_dir_all(dir).unwrap();
     }
 
